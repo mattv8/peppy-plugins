@@ -32,5 +32,6 @@ RUN out="$(ldd /usr/local/bin/peppy-connector-bridge 2>&1)"; printf '%s\n' "$out
     if printf '%s\n' "$out" | grep -q 'not found'; then echo "peppy-connector-bridge has unresolved libraries" >&2; exit 1; fi
 # The binary is GPL-3.0-or-later and links the modules in THIRD_PARTY_NOTICES.md; ship their notices
 # with it. The corresponding source is the companion repository at the image's build revision.
+COPY --from=build /work/companion/plugins/whatsapp/connector/LICENSE /usr/share/doc/peppy-connector-whatsapp/COPYING
 COPY --from=build /work/companion/plugins/whatsapp/LICENSE /usr/share/doc/peppy-connector-whatsapp/LICENSE
 COPY --from=build /work/companion/plugins/whatsapp/THIRD_PARTY_NOTICES.md /usr/share/doc/peppy-connector-whatsapp/THIRD_PARTY_NOTICES.md

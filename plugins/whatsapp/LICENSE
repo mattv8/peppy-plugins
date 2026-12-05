@@ -1,4 +1,4 @@
-The WhatsApp connector is licensed under GPL-3.0-or-later.
-The WhatsApp desktop plugin is licensed under Apache-2.0.
+The WhatsApp connector is licensed under GPL-3.0-or-later. Full text: connector/LICENSE (GNU GPL, Version 3; installed as COPYING in the connector image).
+The WhatsApp desktop plugin is licensed under Apache-2.0. Full text: desktop/LICENSE.
 
-Component license texts will accompany their source when the components are added.
+Third-party module notices for the connector are in THIRD_PARTY_NOTICES.md.
