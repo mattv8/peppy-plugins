@@ -18,6 +18,7 @@ import (
 
 	"github.com/mattv8/peppy/services/connector/bridge/network"
 	"github.com/mattv8/peppy/services/connector/bridge/store"
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -66,7 +67,7 @@ type Option func(*Network)
 // WithSendSupported sets whether the descriptor advertises sending. The default is false; the
 // bridge command enables it only once the send path ships.
 func WithSendSupported(supported bool) Option {
-	return func(n *Network) { n.sendSupported = supported }
+	return func(n *Network) { n.sendSupported = supported && whatsmeow.PeppyMessageSendNoRetransmit }
 }
 
 // Network is the WhatsApp network. It is safe for concurrent use.

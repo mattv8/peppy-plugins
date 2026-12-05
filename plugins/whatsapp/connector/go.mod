@@ -2,6 +2,8 @@ module github.com/mattv8/peppy-plugins/plugins/whatsapp/connector
 
 go 1.26.0
 
+replace go.mau.fi/whatsmeow => ./build/third_party/whatsmeow
+
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/beeper/argo-go v1.1.2 // indirect

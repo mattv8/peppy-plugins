@@ -14,16 +14,22 @@
 
 ARG PEPPY_CONNECTOR_IMAGE
 
-FROM golang:1.26 AS build
+# The build stage must match the Peppy connector image's Go toolchain and Debian release, so the CGO
+# binary links against the runtime glibc. Keep it in sync with infra/docker/connector.Dockerfile.
+FROM golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 AS build
 WORKDIR /work
 COPY --from=peppy services/connector/bridge /work/peppy/services/connector/bridge
 COPY . /work/companion
 WORKDIR /work/companion/plugins/whatsapp/connector
 RUN printf 'go 1.26.0\n\nuse (\n\t.\n\t/work/peppy/services/connector/bridge\n)\n' > go.work \
+ && sh prepare-whatsmeow.sh \
  && CGO_ENABLED=1 go build -trimpath -o /out/peppy-connector-bridge-whatsapp ./cmd/peppy-connector-bridge-whatsapp
 
 FROM ${PEPPY_CONNECTOR_IMAGE}
 COPY --from=build /out/peppy-connector-bridge-whatsapp /usr/local/bin/peppy-connector-bridge
+# Fail the build when the bridge cannot load its shared libraries or glibc symbols on this base.
+RUN out="$(ldd /usr/local/bin/peppy-connector-bridge 2>&1)"; printf '%s\n' "$out"; \
+    if printf '%s\n' "$out" | grep -q 'not found'; then echo "peppy-connector-bridge has unresolved libraries" >&2; exit 1; fi
 # The binary is GPL-3.0-or-later and links the modules in THIRD_PARTY_NOTICES.md; ship their notices
 # with it. The corresponding source is the companion repository at the image's build revision.
 COPY --from=build /work/companion/plugins/whatsapp/LICENSE /usr/share/doc/peppy-connector-whatsapp/LICENSE

@@ -23,3 +23,4 @@ use (
 )
 WORK
 echo "wrote $root/plugins/whatsapp/connector/go.work"
+sh "$root/plugins/whatsapp/connector/prepare-whatsmeow.sh"

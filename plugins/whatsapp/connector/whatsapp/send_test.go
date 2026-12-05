@@ -131,6 +131,16 @@ func TestSendSingleAttemptReportsSent(t *testing.T) {
 	}
 }
 
+func TestSendDisconnectAfterWriteIsUnknown(t *testing.T) {
+	client := newSendClient()
+	client.err = &whatsmeow.DisconnectedError{Action: "message send"}
+	n, _ := newSendNetwork(t, client, true)
+	result := n.Send(context.Background(), sendReq(t, bobJID, "hello", ""))
+	if result.Outcome != network.SendUnknown || len(client.sendCalls()) != 1 {
+		t.Fatalf("outcome = %q, calls = %d", result.Outcome, len(client.sendCalls()))
+	}
+}
+
 func TestSendQuotesKnownSenderOfReplyTarget(t *testing.T) {
 	client := newSendClient()
 	n, sink := newSendNetwork(t, client, true)

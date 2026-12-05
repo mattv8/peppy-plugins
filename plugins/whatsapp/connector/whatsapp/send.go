@@ -28,7 +28,7 @@ const (
 )
 
 // Send makes exactly one SendMessage attempt. The WhatsApp message id is derived from the request
-// id, so a host retry of the same request is recognised by WhatsApp rather than delivered twice.
+// id; this alone does not guarantee remote deduplication.
 // Only failures that prove the frame never left are reported as failed; any other error may
 // have delivered the message, so it is reported as unknown.
 func (n *Network) Send(ctx context.Context, req network.SendRequest) network.SendResult {

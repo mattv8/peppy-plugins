@@ -10,5 +10,6 @@
     "build": "node tooling/build.js",
     "package": "node tooling/package.js",
     "validate": "node tooling/validate.js"
-  }
+  },
+  "devDependencies": { "@peppy/plugin-sdk": "file:vendor/peppy-plugin-sdk-0.1.0.tgz" }
 }

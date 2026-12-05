@@ -1,0 +1,30 @@
+{
+  "id": "pro.peppy.whatsapp",
+  "name": "WhatsApp",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "description": "Lists your WhatsApp conversations and shows chat info for them.",
+  "author": "Peppy",
+  "main": "main.js",
+  "icon": "icon.png",
+  "permissions": [
+    "conversations:list",
+    "messages:read:open"
+  ],
+  "origins": [],
+  "contributes": {
+    "views": [
+      {
+        "id": "whatsapp",
+        "title": "WhatsApp",
+        "icon": "message-circle"
+      }
+    ],
+    "conversationTabs": [
+      {
+        "id": "chat-info",
+        "title": "Chat info"
+      }
+    ]
+  }
+}

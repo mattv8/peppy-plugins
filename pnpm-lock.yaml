@@ -164,4 +164,19 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      '@peppy/plugin-sdk':
+        specifier: file:vendor/peppy-plugin-sdk-0.1.0.tgz
+        version: file:vendor/peppy-plugin-sdk-0.1.0.tgz
+
+packages:
+
+  '@peppy/plugin-sdk@file:vendor/peppy-plugin-sdk-0.1.0.tgz':
+    resolution: {integrity: sha512-FP4oEsj5TPnh5li2K3O5LDIizc+WGfiSzTlXofFL+oaCMKkR411ekVq6oXRA+/LqiCZ6qMYkLjC/gf7mQfCwdw==, tarball: file:vendor/peppy-plugin-sdk-0.1.0.tgz}
+    version: 0.1.0
+    hasBin: true
+
+snapshots:
+
+  '@peppy/plugin-sdk@file:vendor/peppy-plugin-sdk-0.1.0.tgz': {}

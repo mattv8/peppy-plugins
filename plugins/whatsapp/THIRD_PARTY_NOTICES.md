@@ -10,7 +10,8 @@ the build list or any licence text disagrees.
 - **`go.mau.fi/libsignal` v0.2.3, GPL-3.0.** Linked through whatsmeow's Signal protocol code. It is
   the reason the connector binary is GPL-3.0-or-later. Its licence text is in the module's `LICENSE`.
 - **`go.mau.fi/whatsmeow` and `go.mau.fi/util`, MPL-2.0.** Modifications to MPL-covered files must
-  stay available under MPL-2.0. The connector modifies none of them.
+  stay available under MPL-2.0. The whatsmeow modifications remain MPL-2.0; their patch is in
+  `connector/whatsmeow-send-safety.patch` in this repository.
 - **`github.com/mutecomm/go-sqlcipher/v4` v4.4.2, MIT AND BSD-3-Clause AND Unlicense.** The SQLCipher
   driver the host store links. Its licence text is in the module's `LICENSE`.
 - **`gopkg.in/yaml.v3` v3.0.1, dual MIT / Apache-2.0.** Recorded as both terms, the stricter reading.

@@ -170,8 +170,8 @@ func TestDescriptorAdvertisesQRAndCodeFlows(t *testing.T) {
 	if d.SendSupported {
 		t.Fatal("WA-A must ship with send unsupported")
 	}
-	if !New(WithSendSupported(true)).Descriptor().SendSupported {
-		t.Fatal("WithSendSupported(true) not reflected in the descriptor")
+	if got := New(WithSendSupported(true)).Descriptor().SendSupported; got != whatsmeow.PeppyMessageSendNoRetransmit {
+		t.Fatalf("send support = %t, safety marker = %t", got, whatsmeow.PeppyMessageSendNoRetransmit)
 	}
 }
 

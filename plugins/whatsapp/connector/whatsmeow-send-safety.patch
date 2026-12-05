@@ -1,0 +1,51 @@
+diff --git a/send.go b/send.go
+--- a/send.go
++++ b/send.go
+@@ -415,17 +415,16 @@
+ 	respChan := cli.waitResponse(req.ID)
+ 	var phash string
+-	var data []byte
+ 	switch to.Server {
+ 	case types.GroupServer, types.BroadcastServer:
+-		phash, data, err = cli.sendGroup(ctx, ownID, to, groupParticipants, req.ID, message, &resp.DebugTimings, extraParams)
++		phash, _, err = cli.sendGroup(ctx, ownID, to, groupParticipants, req.ID, message, &resp.DebugTimings, extraParams)
+ 	case types.DefaultUserServer, types.BotServer, types.HiddenUserServer:
+ 		if req.Peer {
+-			data, err = cli.sendPeerMessage(ctx, to, req.ID, message, &resp.DebugTimings)
++			_, err = cli.sendPeerMessage(ctx, to, req.ID, message, &resp.DebugTimings)
+ 		} else {
+-			phash, data, err = cli.sendDM(ctx, ownID, to, req.ID, message, &resp.DebugTimings, extraParams)
++			phash, _, err = cli.sendDM(ctx, ownID, to, req.ID, message, &resp.DebugTimings, extraParams)
+ 		}
+ 	case types.NewsletterServer:
+-		data, err = cli.sendNewsletter(ctx, to, req.ID, message, req.MediaHandle, &resp.DebugTimings)
++		_, err = cli.sendNewsletter(ctx, to, req.ID, message, req.MediaHandle, &resp.DebugTimings)
+ 	default:
+ 		err = fmt.Errorf("%w %s", ErrUnknownServer, to.Server)
+ 	}
+@@ -451,11 +450,7 @@
+ 	}
+ 	resp.DebugTimings.Resp = time.Since(start)
+ 	if isDisconnectNode(respNode) {
+-		start = time.Now()
+-		respNode, err = cli.retryFrame(ctx, "message send", req.ID, data, respNode, 0)
+-		resp.DebugTimings.Retry = time.Since(start)
+-		if err != nil {
+-			return
+-		}
++		err = &DisconnectedError{Action: "message send", Node: respNode}
++		return
+ 	}
+ 	ag := respNode.AttrGetter()
+diff --git a/peppy_send_safety.go b/peppy_send_safety.go
+new file mode 100644
+--- /dev/null
++++ b/peppy_send_safety.go
+@@ -0,0 +1,7 @@
++// This file is a Peppy modification of whatsmeow.
++// SPDX-License-Identifier: MPL-2.0
++
++package whatsmeow
++
++// PeppyMessageSendNoRetransmit marks the patch disabling message-frame retransmission.
++const PeppyMessageSendNoRetransmit = true

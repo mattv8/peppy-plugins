@@ -57,3 +57,27 @@ jobs:
       - name: Check connector licences
         working-directory: companion
         run: tooling/check-go-licenses.sh
+  image:
+    runs-on: ubuntu-latest
+    env:
+      PEPPY_REF: ${{ github.event.inputs.peppy_ref || 'production' }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          path: companion
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          repository: mattv8/peppy
+          ref: ${{ env.PEPPY_REF }}
+          path: peppy
+          persist-credentials: false
+      # The stand-in base is Peppy's connector runtime base, so the ldd guard in the Dockerfile proves
+      # the bridge loads there. Keep this digest in sync with Peppy's connector Dockerfile.
+      - name: Build the WhatsApp connector image
+        working-directory: companion
+        run: >-
+          docker build
+          --build-context peppy=${{ github.workspace }}/peppy
+          --build-arg PEPPY_CONNECTOR_IMAGE=debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251
+          -f plugins/whatsapp/connector/Dockerfile
+          -t peppy-connector-whatsapp:ci .

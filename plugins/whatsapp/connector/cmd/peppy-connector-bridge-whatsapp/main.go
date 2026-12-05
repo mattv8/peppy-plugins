@@ -18,7 +18,6 @@ import (
 	"syscall"
 
 	"github.com/mattv8/peppy-plugins/plugins/whatsapp/connector/whatsapp"
-	"github.com/mattv8/peppy/services/connector/bridge/networks/fake"
 	"github.com/mattv8/peppy/services/connector/bridge/registry"
 	"github.com/mattv8/peppy/services/connector/bridge/server"
 	"github.com/mattv8/peppy/services/connector/bridge/store"
@@ -54,8 +53,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	registry.Register(fake.New())
-	registry.Register(whatsapp.New(whatsapp.WithSendSupported(true)))
+	registerNetworks()
 	srv, err := server.New(server.Config{
 		SocketPath:    cfg.socketPath,
 		TokenDir:      cfg.tokenDir,
@@ -71,6 +69,11 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return srv.Serve(ctx)
+}
+
+// registerNetworks registers the networks this host serves.
+func registerNetworks() {
+	registry.Register(whatsapp.New(whatsapp.WithSendSupported(true)))
 }
 
 // loadConfig reads the environment variables. The peer UID and state directory are required; the
