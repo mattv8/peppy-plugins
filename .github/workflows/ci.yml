@@ -53,7 +53,8 @@ jobs:
         run: |
           go vet ./...
           go test -race -count=1 ./...
-          test -z "$(gofmt -l .)"
+          # Tracked sources only: build/ holds the patched upstream whatsmeow, which is not ours to format.
+          test -z "$(git ls-files -z -- '*.go' | xargs -0 -r gofmt -l)"
       - name: Check connector licences
         working-directory: companion
         run: tooling/check-go-licenses.sh
