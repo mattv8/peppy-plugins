@@ -2,11 +2,19 @@
 
 This project is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp and the WhatsApp logo are trademarks of Meta Platforms, Inc. or its affiliates.
 
-The experimental WhatsApp connector brings chats into Peppy's inbox from a self-hosted server. The separate desktop plugin adds a WhatsApp view and a Chat info tab. The hosted service does not support connectors in this release; this repository does not yet publish packages or images.
+The experimental WhatsApp connector brings chats into Peppy's inbox from a self-hosted server. The separate desktop plugin adds a WhatsApp view and a Chat info tab. The hosted service does not support connectors in this release.
 
 ## Install and connect
 
-The server operator builds the connector image and adds Peppy's Compose overlay. Follow [server setup](../../README.md#add-the-connector-to-your-server).
+### Use the published image
+
+For amd64, when a release is available, take the digest from the latest `whatsapp-v*` [release notes](https://github.com/mattv8/peppy-plugins/releases) and set `PEPPY_CONNECTOR_IMAGE=hub.docker.visnovsky.us/library/peppy-connector-whatsapp@sha256:<digest-from-release-notes>`, replacing the placeholder with that digest. For ARM or an alternative, build from source. Follow [server setup](../../README.md#add-the-connector-to-your-server) to add Peppy's Compose overlay.
+
+Verify the pinned image with `cosign verify --key https://raw.githubusercontent.com/mattv8/peppy-plugins/main/cosign.pub "$PEPPY_CONNECTOR_IMAGE"` (or use the repository's `cosign.pub`).
+
+### Install the plugin from the release ZIP
+
+When available, download `whatsapp.zip` from the latest `whatsapp-v*` release. Alternatively, [build the plugin from source](../../CONTRIBUTING.md#check-a-change).
 
 In Peppy desktop, open **Settings → Plugins → Add plugin** and select the plugin folder or ZIP. Review its permissions before allowing it. Packages are unsigned; plugins are unavailable in the browser and the Mac App Store build.
 

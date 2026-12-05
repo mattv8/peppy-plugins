@@ -1,6 +1,6 @@
 # Peppy plugins
 
-Plugins and network connectors for [Peppy](https://github.com/mattv8/peppy). A desktop plugin adds views in Peppy; a connector runs beside a self-hosted server. Both are experimental. This repository does not yet publish packages or images.
+Plugins and network connectors for [Peppy](https://github.com/mattv8/peppy). A desktop plugin adds views in Peppy; a connector runs beside a self-hosted server. Both are experimental.
 
 ## Plugins
 
@@ -12,6 +12,10 @@ Each plugin has its own licence and [terms of use](plugins/whatsapp/TERMS.md), s
 
 ## Add a plugin
 
+### Install the plugin from the release ZIP
+
+When available, download `whatsapp.zip` from the latest `whatsapp-v*` [release](https://github.com/mattv8/peppy-plugins/releases). Alternatively, build the plugin from source as described in [CONTRIBUTING](CONTRIBUTING.md).
+
 1. In Peppy desktop, open **Settings → Plugins → Add plugin** and choose a folder or ZIP.
 2. Review the requested permissions and network addresses before allowing the plugin. A plugin with read access and network addresses can send what it reads to those addresses.
 
@@ -21,7 +25,27 @@ Packages are unsigned. Peppy asks for approval before a new plugin runs, and aga
 
 ## Add the connector to your server
 
-The hosted service does not support connectors in this release. For a self-hosted server, build Peppy's connector image from the Peppy checkout:
+The hosted service does not support connectors in this release.
+
+### Use the published image
+
+For an amd64 server, when a release is available, take the WhatsApp image digest from the latest `whatsapp-v*` [release notes](https://github.com/mattv8/peppy-plugins/releases) and set:
+
+```sh
+export PEPPY_CONNECTOR_IMAGE='hub.docker.visnovsky.us/library/peppy-connector-whatsapp@sha256:<digest-from-release-notes>'
+```
+
+Replace the placeholder with the release digest.
+
+Verify the image signature before deployment, using the published key or `cosign.pub` from this repository:
+
+```sh
+cosign verify --key https://raw.githubusercontent.com/mattv8/peppy-plugins/main/cosign.pub "$PEPPY_CONNECTOR_IMAGE"
+```
+
+### Build from source
+
+For ARM servers, or as an alternative, build Peppy's connector image from the Peppy checkout:
 
 ```sh
 docker build -f infra/docker/connector.Dockerfile -t peppy-connector:local .
@@ -37,11 +61,13 @@ docker build \
   -t peppy-connector-whatsapp .
 ```
 
-Push the image to your registry or keep it local on the server. Set `PEPPY_CONNECTOR_IMAGE` to the WhatsApp image pinned by digest, not a mutable tag; for example, `<registry>/peppy-connector-whatsapp@sha256:…` is a placeholder, not a published image. After a push, this prints the digest to use:
+Push the image to your registry or keep it local on the server. Set `PEPPY_CONNECTOR_IMAGE` to the WhatsApp image pinned by digest, not a mutable tag. After a push, this prints the digest to use:
 
 ```sh
 docker image inspect --format '{{index .RepoDigests 0}}' <registry>/peppy-connector-whatsapp
 ```
+
+### Start the connector
 
 Add Peppy's connector overlay to your existing Compose files. From the Peppy checkout, `--wait` returns only once every service reports healthy, including the WhatsApp bridge:
 
