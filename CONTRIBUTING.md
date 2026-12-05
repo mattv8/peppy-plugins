@@ -30,6 +30,7 @@ Prerequisites:
 - The `release` environment has `HARBOR_USERNAME`, `HARBOR_PASSWORD`, `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` secrets.
 - The companion signing public key is committed as `cosign.pub`.
 - Harbor enforces tag immutability for `peppy-connector-whatsapp` `sha-*` and version tags.
+- Harbor's `library` project must allow unsigned manifest reads: both `enable_content_trust` and `enable_content_trust_cosign` must be `false`. The workflow checks this before publishing because it validates the pushed digest before signing it.
 - Peppy's signed connector base image has been published and its digest and production commit are known. Set the repository variable `PEPPY_COSIGN_PUBLIC_KEY` to verify its signature in the workflow.
 
 Dispatch **Release WhatsApp** from `main` with:
@@ -42,7 +43,8 @@ The workflow packages the plugin, signs and publishes the image, and creates the
 
 ### Recovery
 
-- If the image was pushed but no release was created, fix the cause and re-run failed jobs or all jobs in the **original Actions run**. The workflow verifies and reuses the immutable image. A fresh dispatch after `main` advances uses a different companion SHA and cannot reuse that version tag. If signing failed before completion, the tag may require manual registry recovery; do not overwrite it.
+- If the image was pushed and signed but no release was created, fix the cause and re-run failed jobs or all jobs in the **original Actions run**. The workflow verifies and reuses the immutable image. A fresh dispatch after `main` advances uses a different companion SHA and cannot reuse an existing version tag.
+- If a connection loss or failure leaves an unsigned `sha-…` tag, the workflow refuses to reuse it. Harbor immutability also blocks deletion: after fixing the cause, dispatch from a new companion commit to obtain a different immutable tag. Do not overwrite the old tag.
 - If a draft release is orphaned, verify that it is a draft for the intended tag and that no published release exists for that tag. Delete only that draft, then re-run failed jobs or all jobs in the original Actions run.
 
 ## Workflows
