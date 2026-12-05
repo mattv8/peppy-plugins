@@ -1,6 +1,6 @@
 # Contributing
 
-`main` holds the source of each plugin. The WhatsApp desktop plugin and connector are in development; this repository does not yet publish packages or images.
+`main` holds the source of each plugin. This repository does not yet publish packages or images.
 
 ## Check a change
 
@@ -17,7 +17,7 @@ pnpm run validate
 
 Pass the plugin id without `--`: pnpm 12 forwards a literal `--` to the script, which the tooling ignores. Usage messages show the same form.
 
-Packaging needs `zip` and a prepared `plugins/whatsapp/desktop/` tree. It writes `artifacts/whatsapp/whatsapp.zip`, with `peppy-plugin.json` at the ZIP root, and `SHA256SUMS`. The package commands fail with "no package yet" until the desktop plugin exists. Validation skips a plugin whose source has not yet landed.
+Packaging needs `zip` and a prepared `plugins/whatsapp/desktop/` tree. It writes `artifacts/whatsapp/whatsapp.zip`, with `peppy-plugin.json` at the ZIP root, and `SHA256SUMS`. Validation skips a plugin whose source has not yet landed.
 
 The validator checks the manifest against the plugin contract (id, name, semver, `apiVersion` 1, permissions, https-only origins without IP literals, icon and main, and contribution ids and counts), the asset types by magic bytes, the file, size and path limits, and the packed size when a ZIP exists.
 
@@ -27,9 +27,7 @@ Release workflows and publishing are not implemented yet. Do not claim a release
 
 ## Workflows
 
-`.github/workflows/ci.yml` runs the repository checks. Its Go job checks out Peppy at `PEPPY_REF` and uses a generated `go.work` once the companion connector module exists.
-
-`PEPPY_REF` falls back to `main` when the repository variable is unset. This fallback is temporary: set a pinned tag or SHA before connector work lands.
+`.github/workflows/ci.yml` runs the repository checks. The `go` and `image` jobs check out Peppy at `production` by default. Until the Peppy PR merges, dispatch the workflow with `peppy_ref` set to the Peppy branch. The Go job generates a `go.work` against that checkout.
 
 ## Add a plugin
 
@@ -39,7 +37,11 @@ Create `plugins/<id>/` with a user-facing README, license, third-party notices a
 
 ### WhatsApp
 
-The desktop plugin is Apache-2.0. The connector is GPL-3.0-or-later and must carry its linked-module notices. The Peppy bridge must not import the WhatsApp dependencies. Implementation, build instructions and dependency inventory will arrive with those components.
+- `plugins/whatsapp/desktop/` contains the Apache-2.0 desktop plugin.
+- `plugins/whatsapp/connector/` is the GPL-3.0-or-later Go module. Its Dockerfile builds the bridge against a Peppy checkout and layers it on Peppy's connector image. The image build runs an `ldd` guard to catch unresolved runtime libraries.
+- Run `PEPPY_SRC=/path/to/peppy tooling/go-work.sh` before building or testing the connector; it prepares the pinned whatsmeow source. Update `whatsmeow-send-safety.patch` and its SHA-256 together, and never re-enable message-frame retransmission.
+- `plugins/whatsapp/connector/license-inventory.json` inventories Go module licences; `plugins/whatsapp/THIRD_PARTY_NOTICES.md` carries linked-module notices. Run `tooling/check-go-licenses.sh` after dependency changes. The Peppy bridge must not import WhatsApp dependencies.
+- To refresh the vendored SDK, from the Peppy checkout run `pnpm --filter @peppy/plugin-sdk pack --pack-destination <scratch-directory>`. Copy the resulting tarball to `vendor/`, update the file dependency in `package.json` if its version changed, then run `pnpm install` here to refresh the lockfile.
 
 ## Screenshots
 

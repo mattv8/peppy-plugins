@@ -1,15 +1,23 @@
 # WhatsApp plugin
 
-The WhatsApp connector and desktop plugin are in development. The connector will run beside a self-hosted Peppy server; the desktop plugin will add a WhatsApp view and a Chat info tab.
+The experimental WhatsApp connector brings chats into Peppy's inbox from a self-hosted server. The separate desktop plugin adds a WhatsApp view and a Chat info tab. The hosted service does not support connectors in this release; this repository does not yet publish packages or images.
 
-## Install
+## Install and connect
 
-Instructions for the desktop package and server connector will be added when they are available.
+The server operator builds the connector image and adds Peppy's Compose overlay. Follow [server setup](../../README.md#add-the-connector-to-your-server).
 
-## Sign in and use
+In Peppy desktop, open **Settings → Plugins → Add plugin** and select the plugin folder or ZIP. Review its permissions before allowing it. Packages are unsigned; plugins are unavailable in the browser and the Mac App Store build.
 
-Sign-in, screenshots and troubleshooting instructions will be added when the connector is ready.
+The vault owner turns on **Settings → Connected apps** and reviews the custody prompt: the connector worker can decrypt the vault's messages. Choose **Add account** under WhatsApp. In WhatsApp on your phone, open **Linked devices**, choose to link a device, and scan the QR code in Peppy. Keep the window open until your phone says it is linked.
+
+## Use and disconnect
+
+WhatsApp chats appear beside texts in the inbox. The plugin's **WhatsApp** view lists conversations and unread counts; select one to open it. **Chat info** shows the network, group status, participants in the latest page and that page's message count.
+
+Network chats are read-only in the browser and absent from phone apps. Plugins cannot send messages, reactions or read receipts. Every non-revoked vault device must publish its network capability on unlock before the worker applies network messages or sends. One worker serves one vault.
+
+Sign out an account in **Settings → Connected apps**, or choose **Turn off connected apps** to revoke the connector and sign out its accounts. Before re-enabling, the operator must clean up the bridge store; see [Peppy's operations guide](https://github.com/mattv8/peppy/blob/production/services/connector/README.md#revoke-and-wipe). To remove the desktop plugin, open **Settings → Plugins → Details → Remove**.
 
 ## Licenses
 
-The connector is GPL-3.0-or-later; the desktop plugin is Apache-2.0. Third-party notices will be completed with the implementations.
+The [connector](LICENSE) is GPL-3.0-or-later; its [third-party notices](THIRD_PARTY_NOTICES.md) cover linked modules. The [desktop plugin](desktop/LICENSE) is Apache-2.0.
