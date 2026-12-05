@@ -37,10 +37,16 @@ docker build \
   -t peppy-connector-whatsapp .
 ```
 
-Push the image to your registry or keep it local on the server. Set `PEPPY_CONNECTOR_IMAGE` to the WhatsApp image pinned by digest, not a mutable tag; for example, `<registry>/peppy-connector-whatsapp@sha256:…` is a placeholder, not a published image. Add Peppy's connector overlay to your existing Compose files. From the Peppy checkout:
+Push the image to your registry or keep it local on the server. Set `PEPPY_CONNECTOR_IMAGE` to the WhatsApp image pinned by digest, not a mutable tag; for example, `<registry>/peppy-connector-whatsapp@sha256:…` is a placeholder, not a published image. After a push, this prints the digest to use:
 
 ```sh
-docker compose -f docker-compose.yml -f infra/compose/compose.connector.yml up -d
+docker image inspect --format '{{index .RepoDigests 0}}' <registry>/peppy-connector-whatsapp
+```
+
+Add Peppy's connector overlay to your existing Compose files. From the Peppy checkout, `--wait` returns only once every service reports healthy, including the WhatsApp bridge:
+
+```sh
+docker compose -f docker-compose.yml -f infra/compose/compose.connector.yml up -d --wait
 ```
 
 See [Peppy's connector operations guide](https://github.com/mattv8/peppy/blob/production/services/connector/README.md) for deployment, verification, disabling and store cleanup.
