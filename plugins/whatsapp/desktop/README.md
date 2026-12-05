@@ -3,7 +3,7 @@
 Adds WhatsApp to Peppy's desktop app:
 
 - **WhatsApp** view: your WhatsApp conversations with unread counts. Click one to open it.
-- **Chat info** tab: for a WhatsApp conversation, shows the network, whether it is a group, the participants in the latest page of messages, and how many messages that page holds.
+- **Chat info** tab: appears only on WhatsApp conversations. It shows the network, whether it is a group, the participants in the latest page of messages, and how many messages that page holds.
 
 ## Permissions
 

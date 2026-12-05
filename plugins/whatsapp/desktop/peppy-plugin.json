@@ -23,7 +23,8 @@
     "conversationTabs": [
       {
         "id": "chat-info",
-        "title": "Chat info"
+        "title": "Chat info",
+        "networks": ["whatsapp"]
       }
     ]
   }

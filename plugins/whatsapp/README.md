@@ -12,7 +12,7 @@ The vault owner turns on **Settings → Connected apps** and reviews the custody
 
 ## Use and disconnect
 
-WhatsApp chats appear beside texts in the inbox. The plugin's **WhatsApp** view lists conversations and unread counts; select one to open it. **Chat info** shows the network, group status, participants in the latest page and that page's message count.
+WhatsApp chats appear beside texts in the inbox. The plugin's **WhatsApp** view lists conversations and unread counts; select one to open it. **Chat info** appears only on WhatsApp conversations and shows the network, group status, participants in the latest page and that page's message count.
 
 Network chats are read-only in the browser and absent from phone apps. Plugins cannot send messages, reactions or read receipts. Every non-revoked vault device must publish its network capability on unlock before the worker applies network messages or sends. One worker serves one vault.
 

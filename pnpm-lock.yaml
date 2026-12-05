@@ -173,7 +173,7 @@ importers:
 packages:
 
   '@peppy/plugin-sdk@file:vendor/peppy-plugin-sdk-0.1.0.tgz':
-    resolution: {integrity: sha512-FP4oEsj5TPnh5li2K3O5LDIizc+WGfiSzTlXofFL+oaCMKkR411ekVq6oXRA+/LqiCZ6qMYkLjC/gf7mQfCwdw==, tarball: file:vendor/peppy-plugin-sdk-0.1.0.tgz}
+    resolution: {integrity: sha512-hIMTvqBwE/1Zoj/O5jP6qhMd/ANluqw4YHTkTeHncWBsfYe1jzx9h4fkyOwzXP2yjMj4FA3jKG0lGNUSG4gD1A==, tarball: file:vendor/peppy-plugin-sdk-0.1.0.tgz}
     version: 0.1.0
     hasBin: true
 

@@ -61,7 +61,7 @@ WhatsApp chats appear beside texts in the inbox. Network chats are read-only in 
 
 <img src=".github/screenshots/conversation.png" width="740" alt="A WhatsApp conversation with Ana Ruiz open beside the mixed inbox">
 
-The desktop plugin adds a **WhatsApp** view listing conversations and unread counts. Select one to open it. Its **Chat info** tab shows the network, whether the chat is a group, participants in the latest page and that page's message count.
+The desktop plugin adds a **WhatsApp** view listing conversations and unread counts. Select one to open it. Its **Chat info** tab appears only on WhatsApp conversations and shows the network, whether the chat is a group, participants in the latest page and that page's message count.
 
 <img src=".github/screenshots/whatsapp-view.png" width="740" alt="WhatsApp plugin view listing Ana Ruiz, Weekend plans and Bakery orders">
 

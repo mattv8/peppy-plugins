@@ -122,3 +122,31 @@ test('rejects a non-image asset', () =>
     await writePackage(root, { files: { 'assets/notes.txt': 'hello' } });
     await assert.rejects(validateTree(root), /PNG, JPEG or WebP/);
   }));
+
+function tabWithNetworks(networks) {
+  return { contributes: { conversationTabs: [{ id: 'chat-info', title: 'Chat info', networks }] } };
+}
+
+test('accepts conversation tab networks when absent or valid', () =>
+  withPackage(async (root) => {
+    await writePackage(root, { manifest: { contributes: { conversationTabs: [{ id: 'chat-info', title: 'Chat info' }] } } });
+    await validateTree(root);
+    await writePackage(root, { manifest: tabWithNetworks(['whatsapp', 'phone']) });
+    await validateTree(root);
+  }));
+
+test('rejects invalid conversation tab networks', async () => {
+  const invalid = [null, [], ['whatsapp', 'whatsapp'], ['WhatsApp'], ['1x'], ['a:b'], Array.from({ length: 9 }, (_, index) => `net-${index}`), 'whatsapp'];
+  for (const networks of invalid) {
+    await withPackage(async (root) => {
+      await writePackage(root, { manifest: tabWithNetworks(networks) });
+      await assert.rejects(validateTree(root), /Invalid contributions/, JSON.stringify(networks));
+    });
+  }
+});
+
+test('rejects networks on a view', () =>
+  withPackage(async (root) => {
+    await writePackage(root, { manifest: { contributes: { views: [{ id: 'inbox', title: 'Inbox', networks: ['whatsapp'] }] } } });
+    await assert.rejects(validateTree(root), /Invalid contributions/);
+  }));

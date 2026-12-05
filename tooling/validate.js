@@ -156,6 +156,7 @@ function validateContributes(contributes) {
         throw new Error('Invalid contributions');
       }
       if (item.icon !== undefined && (!rule.icon || !ICONS.has(item.icon))) throw new Error('Invalid contributions');
+      if (item.networks !== undefined && (kind !== 'conversationTabs' || !isNetworkList(item.networks))) throw new Error('Invalid contributions');
       ids.add(item.id);
     }
     total += items.length;
@@ -214,6 +215,10 @@ function isPluginId(value) {
 
 function isContributionId(value) {
   return isString(value, 1, 32) && CONTRIBUTION_ID.test(value);
+}
+
+function isNetworkList(value) {
+  return Array.isArray(value) && value.length >= 1 && value.length <= 8 && value.every(isContributionId) && new Set(value).size === value.length;
 }
 
 function isSafeRelativePath(value) {

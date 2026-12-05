@@ -8,6 +8,11 @@ const dir = fileURLToPath(new URL('../plugins/whatsapp/desktop/', import.meta.ur
 const manifest = JSON.parse(readFileSync(`${dir}peppy-plugin.json`, 'utf8'));
 const source = readFileSync(`${dir}main.js`, 'utf8');
 
+test('limits the chat info tab to WhatsApp conversations', () => {
+  const [tab] = manifest.contributes.conversationTabs.filter((entry) => entry.id === 'chat-info');
+  assert.deepEqual(tab.networks, ['whatsapp']);
+});
+
 const whatsapp = { kind: 'network', network: 'whatsapp', accountId: 'acct-1', label: 'WhatsApp' };
 const telegram = { kind: 'network', network: 'telegram', accountId: 'acct-2', label: 'Telegram' };
 
