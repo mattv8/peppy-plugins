@@ -1,5 +1,7 @@
 # WhatsApp plugin
 
+This project is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp and the WhatsApp logo are trademarks of Meta Platforms, Inc. or its affiliates.
+
 The experimental WhatsApp connector brings chats into Peppy's inbox from a self-hosted server. The separate desktop plugin adds a WhatsApp view and a Chat info tab. The hosted service does not support connectors in this release; this repository does not yet publish packages or images.
 
 ## Install and connect

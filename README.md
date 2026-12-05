@@ -47,6 +47,8 @@ See [Peppy's connector operations guide](https://github.com/mattv8/peppy/blob/pr
 
 ## WhatsApp
 
+This project is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp and the WhatsApp logo are trademarks of Meta Platforms, Inc. or its affiliates.
+
 After your server operator sets up the connector, the vault owner can turn on **Settings → Connected apps** in Peppy desktop. The custody prompt explains that the connector worker can decrypt the vault's messages. Connect only on a server you control.
 
 <img src=".github/screenshots/connected-apps.png" width="740" alt="Connected apps showing WhatsApp accounts, one connected and one needing sign-in">
