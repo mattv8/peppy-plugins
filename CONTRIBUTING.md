@@ -33,6 +33,18 @@ Release workflows and publishing are not implemented yet. Do not claim a release
 
 Create `plugins/<id>/` with a user-facing README, license, third-party notices and source. Register its desktop package in `tooling/plugins.js`, add it to the root README and test its package before release. Packages contain `peppy-plugin.json` and `main.js` at their root.
 
+Every plugin folder includes its own `LICENSE` and `TERMS.md`. `TERMS.md` is that plugin's independent terms of use, separate from Peppy's Terms of Use. Use this outline:
+
+1. **Title:** "Terms of use for the Peppy <name> plugin and connector" (or plugin only).
+2. **What it is:** each component, its licence, what it reads or sends, and its network origins from `peppy-plugin.json`.
+3. **Licenses:** links to each `LICENSE` and to the third-party notices; the licences govern rights to the software, the terms do not limit them, and the software comes with no warranty.
+4. **Separate from Peppy:** not covered by Peppy's Terms of Use or Peppy Hosted.
+5. **Third-party services:** the external service's terms, its trademark notice and any unofficial client library.
+6. **Your data:** where data is stored or processed.
+7. **Changes and contact:** where changes appear and where to report issues.
+
+Link `TERMS.md` from the plugin's README and the root README.
+
 ## Plugin notes
 
 ### WhatsApp

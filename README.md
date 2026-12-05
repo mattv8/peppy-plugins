@@ -8,6 +8,8 @@ Plugins and network connectors for [Peppy](https://github.com/mattv8/peppy). A d
 | --- | --- | --- |
 | [WhatsApp](plugins/whatsapp/README.md) | A WhatsApp view and Chat info tab | Peppy desktop and a self-hosted server with the WhatsApp connector |
 
+Each plugin has its own licence and [terms of use](plugins/whatsapp/TERMS.md), separate from Peppy's Terms of Use.
+
 ## Add a plugin
 
 1. In Peppy desktop, open **Settings → Plugins → Add plugin** and choose a folder or ZIP.

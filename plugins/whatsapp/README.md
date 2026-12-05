@@ -20,4 +20,8 @@ Sign out an account in **Settings → Connected apps**, or choose **Turn off con
 
 ## Licenses
 
-The [connector](LICENSE) is GPL-3.0-or-later; its [third-party notices](THIRD_PARTY_NOTICES.md) cover linked modules. The [desktop plugin](desktop/LICENSE) is Apache-2.0.
+The [connector](connector/LICENSE) is GPL-3.0-or-later; its [third-party notices](THIRD_PARTY_NOTICES.md) cover linked modules. The [desktop plugin](desktop/LICENSE) is Apache-2.0. A [summary](LICENSE) lists both.
+
+## Terms
+
+The plugin and connector have their own [terms of use](TERMS.md), separate from Peppy's Terms of Use.
