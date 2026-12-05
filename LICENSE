@@ -1,0 +1,7 @@
+PLACEHOLDER: this repository does not yet state a root licence.
+
+Each component carries its own licence:
+- plugins/whatsapp/desktop: Apache-2.0
+- plugins/whatsapp/connector: GPL-3.0-or-later
+
+The full Apache-2.0 and GPL-3.0 texts arrive with each component.

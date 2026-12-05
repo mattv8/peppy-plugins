@@ -1,0 +1,7 @@
+// Copy to go.work (gitignored) or run tooling/go-work.sh with PEPPY_SRC set.
+go 1.26.0
+
+use (
+	.
+	../../../../peppy/services/connector/bridge
+)

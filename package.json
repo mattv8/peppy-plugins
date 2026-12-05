@@ -1,0 +1,14 @@
+{
+  "name": "peppy-plugins",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.8.1",
+  "engines": { "node": ">=26" },
+  "scripts": {
+    "check": "node --check tooling/plugins.js && node --check tooling/package.js && node --check tooling/validate.js",
+    "test": "node --test tooling/*.test.js",
+    "build": "node tooling/build.js",
+    "package": "node tooling/package.js",
+    "validate": "node tooling/validate.js"
+  }
+}

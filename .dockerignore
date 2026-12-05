@@ -1,0 +1,8 @@
+# Keep the connector image's build context small: dependencies, VCS data, build output, screenshots,
+# agent session scratch and generated artifacts are never needed to compile the Go connector.
+**/node_modules
+**/.git
+**/dist
+**/screenshots
+**/.opencode
+**/artifacts

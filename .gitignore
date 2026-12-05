@@ -1,0 +1,5 @@
+node_modules/
+artifacts/
+go.work
+go.work.sum
+.opencode/
