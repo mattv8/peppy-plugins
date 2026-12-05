@@ -8,16 +8,20 @@ the build list or any licence text disagrees.
 ## Copyleft and linked licences
 
 - **`go.mau.fi/libsignal` v0.2.3, GPL-3.0.** Linked through whatsmeow's Signal protocol code. It is
-  the reason the connector binary is GPL-3.0-or-later. Its licence text is in the module's `LICENSE`.
+  the reason the connector binary is under the GPL. The module gives the GPL version 3 text without
+  "or any later version", so the binary as a whole is provided under version 3; the connector's own
+  source stays GPL-3.0-or-later. Its licence text is in the module's `LICENSE`.
 - **`go.mau.fi/whatsmeow` and `go.mau.fi/util`, MPL-2.0.** Modifications to MPL-covered files must
-  stay available under MPL-2.0. The whatsmeow modifications remain MPL-2.0; their patch is in
-  `connector/whatsmeow-send-safety.patch` in this repository.
+  stay available under MPL-2.0. The whatsmeow modifications remain MPL-2.0. The unmodified source is
+  https://github.com/tulir/whatsmeow at the version pinned in `connector/go.mod`; the patch is
+  `plugins/whatsapp/connector/whatsmeow-send-safety.patch` in https://github.com/mattv8/peppy-plugins.
 - **`github.com/mutecomm/go-sqlcipher/v4` v4.4.2, MIT AND BSD-3-Clause AND Unlicense.** The SQLCipher
   driver the host store links. Its licence text is in the module's `LICENSE`.
 - **`gopkg.in/yaml.v3` v3.0.1, dual MIT / Apache-2.0.** Recorded as both terms, the stricter reading.
 
 The desktop plugin (`desktop/`) is Apache-2.0 and does not link any of these modules. Peppy's
-Apache-2.0 bridge links none of them either (see `services/connector/bridge/check-licenses.sh`).
+Apache-2.0 bridge host module shares dependencies such as SQLCipher, but does not link the
+WhatsApp-specific GPL dependencies (see `services/connector/bridge/check-licenses.sh`).
 
 ## Build list
 
@@ -25,7 +29,9 @@ Every module in `go list -m all`, minus the Peppy host module and the connector 
 below. Some modules (test helpers and modules required only by other modules' tests) are in the build
 list but are not linked into the binary; they are listed anyway so the inventory is exact.
 
-Full licence texts ship inside each module's source; the inventory names the file per module.
+Full licence texts ship inside each module's source; the inventory names the file per module. The
+connector image carries a copy of the licence files of every module linked into the bridge binary
+under `/usr/share/doc/peppy-connector-whatsapp/licenses/`.
 
 | Module | Version | Licence |
 | --- | --- | --- |

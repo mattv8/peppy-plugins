@@ -43,6 +43,8 @@ Verify the image signature before deployment, using the published key or `cosign
 cosign verify --key https://raw.githubusercontent.com/mattv8/peppy-plugins/main/cosign.pub "$PEPPY_CONNECTOR_IMAGE"
 ```
 
+The release notes say which licences apply to the image and where to get the source of everything in it.
+
 ### Build from source
 
 For ARM servers, or as an alternative, build Peppy's connector image from the Peppy checkout:
@@ -80,6 +82,8 @@ See [Peppy's connector operations guide](https://github.com/mattv8/peppy/blob/pr
 ## WhatsApp
 
 This project is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp and the WhatsApp logo are trademarks of Meta Platforms, Inc. or its affiliates.
+
+The connector is an unofficial WhatsApp client that WhatsApp has not approved. WhatsApp says that linking an account to an unofficial app violates its Terms of Service, and it may restrict or ban the account. Read the [terms of use](plugins/whatsapp/TERMS.md) before you link an account.
 
 After your server operator sets up the connector, the vault owner can turn on **Settings → Connected apps** in Peppy desktop. The custody prompt explains that the connector worker can decrypt the vault's messages. Connect only on a server you control.
 

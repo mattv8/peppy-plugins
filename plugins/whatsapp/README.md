@@ -2,6 +2,8 @@
 
 This project is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp and the WhatsApp logo are trademarks of Meta Platforms, Inc. or its affiliates.
 
+The connector is an unofficial WhatsApp client that WhatsApp has not approved. WhatsApp says that linking an account to an unofficial app violates its Terms of Service, and it may restrict or ban the account. Read the [terms of use](TERMS.md) before you link an account.
+
 The experimental WhatsApp connector brings chats into Peppy's inbox from a self-hosted server. The separate desktop plugin adds a WhatsApp view and a Chat info tab. The hosted service does not support connectors in this release.
 
 ## Install and connect
@@ -11,6 +13,8 @@ The experimental WhatsApp connector brings chats into Peppy's inbox from a self-
 For amd64, when a release is available, take the digest from the latest `whatsapp-v*` [release notes](https://github.com/mattv8/peppy-plugins/releases) and set `PEPPY_CONNECTOR_IMAGE=hub.docker.visnovsky.us/library/peppy-connector-whatsapp@sha256:<digest-from-release-notes>`, replacing the placeholder with that digest. For ARM or an alternative, build from source. Follow [server setup](../../README.md#add-the-connector-to-your-server) to add Peppy's Compose overlay.
 
 Verify the pinned image with `cosign verify --key https://raw.githubusercontent.com/mattv8/peppy-plugins/main/cosign.pub "$PEPPY_CONNECTOR_IMAGE"` (or use the repository's `cosign.pub`).
+
+The release notes say which licences apply to the image and where to get the source of everything in it.
 
 ### Install the plugin from the release ZIP
 

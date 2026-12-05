@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // WhatsApp for Peppy. It adds a WhatsApp view that lists WhatsApp conversations and opens one on click,
 // and a Chat info tab for WhatsApp conversations. It reads conversation titles, unread counts and the
 // latest message page of the open conversation, and it keeps nothing. It never sends anything.
