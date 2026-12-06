@@ -8,19 +8,25 @@ The experimental WhatsApp connector brings chats into Peppy's inbox from a self-
 
 ## Install and connect
 
-### Use the published image
+### Add the server package
 
-For amd64, pin the image by digest. For 0.1.0, set `PEPPY_CONNECTOR_IMAGE=hub.docker.visnovsky.us/library/peppy-connector-whatsapp@sha256:9b094d98831d0bdf8cc2047e0cc4f83da5a57ff8fd0ddb7afe20f29ea710992e`; for a later version, take the digest from that `whatsapp-v*` [release's notes](https://github.com/mattv8/peppy-plugins/releases). For ARM or an alternative, build from source. Follow [server setup](../../README.md#add-the-connector-to-your-server) to add Peppy's Compose overlay.
+Follow [server setup](../../README.md#add-the-connector-to-your-server) to put the WhatsApp package in your server's plugin folder and add its `plugins.json` entry. Pin `whatsapp.zip` by the SHA-256 in `whatsapp.zip.sha256`, or use a `url` entry (with `"network": "whatsapp"`) to follow signed releases.
 
-Verify the pinned image with `cosign verify --key https://raw.githubusercontent.com/mattv8/peppy-plugins/main/cosign.pub "$PEPPY_CONNECTOR_IMAGE"` (or use the repository's `cosign.pub`).
+The server needs a Linux host with the Landlock filesystem fence: Linux 5.13 or newer, with Landlock enabled. Without it, the bridge leaves the plugin out and logs why.
 
-The release notes say which licences apply to the image and where to get the source of everything in it.
+To check a downloaded package, use the release's `whatsapp.zip.sig` and this repository's `cosign.pub`:
 
-### Install the plugin from the release ZIP
+```sh
+cosign verify-blob --key cosign.pub --signature whatsapp.zip.sig --insecure-ignore-tlog=true whatsapp.zip
+```
 
-Download `whatsapp.zip` from the latest `whatsapp-v*` [release](https://github.com/mattv8/peppy-plugins/releases). Alternatively, [build the plugin from source](../../CONTRIBUTING.md#check-a-change).
+The release notes say which licences apply to the package and where to get its source.
 
-In Peppy desktop, open **Settings → Plugins → Add plugin** and select the plugin folder or ZIP. Review its permissions before allowing it. Packages are unsigned; plugins are unavailable in the browser and the Mac App Store build.
+If you ran the 0.1.0 image, existing links move over automatically on first start, once the 0.2.0 package runs from the `url` entry, which needs `"network": "whatsapp"`. Then stop using the WhatsApp image tag.
+
+### Install the desktop plugin
+
+In Peppy desktop, open **Settings → Plugins → Add plugin → GitHub link…** and enter `https://github.com/mattv8/peppy-plugins#whatsapp`. Review its permissions before allowing it. Peppy asks for your approval before a new plugin runs; plugins are unavailable in the browser and the Mac App Store build. Peppy shows **Update available** for a plugin installed from a link when a newer release exists.
 
 The vault owner turns on **Settings → Connected apps** and reviews the custody prompt: the connector worker can decrypt the vault's messages. Choose **Add account** under WhatsApp. In WhatsApp on your phone, open **Linked devices**, choose to link a device, and scan the QR code in Peppy. Keep the window open until your phone says it is linked.
 

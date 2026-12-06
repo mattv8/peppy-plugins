@@ -12,14 +12,15 @@ Each plugin has its own licence and [terms of use](plugins/whatsapp/TERMS.md), s
 
 ## Add a plugin
 
-### Install the plugin from the release ZIP
+### Install the plugin from GitHub
 
-Download `whatsapp.zip` from the latest `whatsapp-v*` [release](https://github.com/mattv8/peppy-plugins/releases). Alternatively, build the plugin from source as described in [CONTRIBUTING](CONTRIBUTING.md).
+In Peppy desktop, open **Settings → Plugins → Add plugin → GitHub link…** and enter `https://github.com/mattv8/peppy-plugins#whatsapp`. For a plugin installed from a link, Peppy shows **Update available** when a newer release exists.
 
-1. In Peppy desktop, open **Settings → Plugins → Add plugin** and choose a folder or ZIP.
-2. Review the requested permissions and network addresses before allowing the plugin. A plugin with read access and network addresses can send what it reads to those addresses.
+You can also download `whatsapp.zip` from the latest `whatsapp-v*` [release](https://github.com/mattv8/peppy-plugins/releases) and choose it with **Add plugin**, or build it from source as described in [CONTRIBUTING](CONTRIBUTING.md#build-the-whatsapp-package).
 
-Packages are unsigned. Peppy asks for approval before a new plugin runs, and again when an update adds permissions or origins. Plugins run on this computer only; they are not available in the browser or the Mac App Store build.
+Review the requested permissions and network addresses before allowing the plugin. A plugin with read access and network addresses can send what it reads to those addresses.
+
+Peppy asks for approval before a new plugin runs, and again when an update adds permissions or origins. Each release also has a detached signature that self-hosted servers verify; the desktop does not check it. Plugins run on this computer only; they are not available in the browser or the Mac App Store build.
 
 <img src=".github/screenshots/plugins-settings.png" width="740" alt="Plugin settings showing Chats from WhatsApp enabled alongside other plugins, with Add plugin and Details buttons">
 
@@ -27,57 +28,50 @@ Packages are unsigned. Peppy asks for approval before a new plugin runs, and aga
 
 The hosted service does not support connectors in this release.
 
-### Use the published image
+The connector runs plugin packages from a folder on your server. Put the package and `plugins.json` in a host folder, and set `PEPPY_CONNECTOR_PLUGIN_HOST_DIR` to its absolute path. The overlay mounts it read-only at `/opt/peppy-connector/plugins`. The bridge runs as UID 10002, so make the folder readable by it, for example with `chmod -R a+rX <folder>`.
 
-For an amd64 server, pin the WhatsApp image by digest. For 0.1.0, set:
+Add one entry for the WhatsApp plugin to `plugins.json`. Use a `file` entry to pin one package by SHA-256:
 
-```sh
-export PEPPY_CONNECTOR_IMAGE='hub.docker.visnovsky.us/library/peppy-connector-whatsapp@sha256:9b094d98831d0bdf8cc2047e0cc4f83da5a57ff8fd0ddb7afe20f29ea710992e'
+```json
+{
+  "schema": 1,
+  "plugins": [
+    { "file": "whatsapp.zip", "sha256": "<64 hex characters from whatsapp.zip.sha256>" }
+  ]
+}
 ```
 
-For a later version, take the digest from that `whatsapp-v*` [release's notes](https://github.com/mattv8/peppy-plugins/releases).
+Or use a `url` entry to follow the repository's signed releases. Copy the repository's `cosign.pub` into the folder, and set `publisherKey` to the copied file's name:
 
-Verify the image signature before deployment, using the published key or `cosign.pub` from this repository:
-
-```sh
-cosign verify --key https://raw.githubusercontent.com/mattv8/peppy-plugins/main/cosign.pub "$PEPPY_CONNECTOR_IMAGE"
+```json
+{
+  "schema": 1,
+  "plugins": [
+    {
+      "id": "pro.peppy.whatsapp",
+      "network": "whatsapp",
+      "url": "https://github.com/mattv8/peppy-plugins#whatsapp",
+      "publisherKey": "cosign.pub"
+    }
+  ]
+}
 ```
 
-The release notes say which licences apply to the image and where to get the source of everything in it.
+A `file` entry is pinned by SHA-256. A `url` entry updates itself to newer signed releases of the same major version, and returns to the last good version if one fails. A `url` entry requires `"network": "whatsapp"`.
 
-### Build from source
+Plugins need a Linux host with the Landlock filesystem fence: Linux 5.13 or newer, with Landlock enabled. Without it, the bridge leaves the plugins out and logs why.
 
-For ARM servers, or as an alternative, build Peppy's connector image from the Peppy checkout:
-
-```sh
-docker build -f infra/docker/connector.Dockerfile -t peppy-connector:local .
-```
-
-Then build the WhatsApp image from the root of this repository. Replace `/path/to/peppy` with the Peppy checkout:
-
-```sh
-docker build \
-  --build-context peppy=/path/to/peppy \
-  --build-arg PEPPY_CONNECTOR_IMAGE=peppy-connector:local \
-  -f plugins/whatsapp/connector/Dockerfile \
-  -t peppy-connector-whatsapp .
-```
-
-Push the image to your registry or keep it local on the server. Set `PEPPY_CONNECTOR_IMAGE` to the WhatsApp image pinned by digest, not a mutable tag. After a push, this prints the digest to use:
-
-```sh
-docker image inspect --format '{{index .RepoDigests 0}}' <registry>/peppy-connector-whatsapp
-```
-
-### Start the connector
-
-Add Peppy's connector overlay to your existing Compose files. From the Peppy checkout, `--wait` returns only once every service reports healthy, including the WhatsApp bridge:
+Add Peppy's connector overlay to your existing Compose files. From the Peppy checkout, `--wait` returns only once every service reports healthy, including the bridge:
 
 ```sh
 docker compose -f docker-compose.yml -f infra/compose/compose.connector.yml up -d --wait
 ```
 
 See [Peppy's connector operations guide](https://github.com/mattv8/peppy/blob/production/services/connector/README.md) for deployment, verification, disabling and store cleanup.
+
+### Upgrading from the 0.1.0 image
+
+WhatsApp 0.1.0 shipped as a container image. Existing links move over automatically on first start, once the 0.2.0 package runs from the `url` entry above, which needs `"network": "whatsapp"`. Then stop using the WhatsApp image tag.
 
 ## WhatsApp
 
