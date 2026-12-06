@@ -23,7 +23,7 @@ The validator checks the manifest against the plugin contract (id, name, semver,
 
 ## Releases
 
-### Publish WhatsApp
+### Publish the connector for WhatsApp
 
 Prerequisites:
 
@@ -33,13 +33,15 @@ Prerequisites:
 - Harbor's `library` project must allow unsigned manifest reads: both `enable_content_trust` and `enable_content_trust_cosign` must be `false`. The workflow checks this before publishing because it validates the pushed digest before signing it.
 - Peppy's signed connector base image has been published and its digest and production commit are known. Set the repository variable `PEPPY_COSIGN_PUBLIC_KEY` to verify its signature in the workflow.
 
-Dispatch **Release WhatsApp** from `main` with:
+Dispatch **Release connector for WhatsApp** from `main` with:
 
 - `version`: the `x.y.z` version in `plugins/whatsapp/desktop/peppy-plugin.json`.
 - `peppy_connector_image`: `hub.docker.visnovsky.us/library/peppy-connector@sha256:<digest>`.
 - `peppy_ref`: the 40-character Peppy production commit SHA matching the base image.
 
 The workflow packages the plugin, signs and publishes the image, and creates the release at the dispatched companion commit. Do not claim a release exists until its package, checksum and source are available.
+
+Before publishing, it creates `whatsapp-connector-source.tar.gz` from the companion commit, the Peppy bridge module, patched whatsmeow and workspace-vendored Go modules. It verifies an offline bridge build, then attaches the archive and its SHA-256 in the release notes. The image's `SOURCE` and release notes also offer source of any GPL or LGPL image component on request to support@peppy.pro for three years from release.
 
 ### Recovery
 
