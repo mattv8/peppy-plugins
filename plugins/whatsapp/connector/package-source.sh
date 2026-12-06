@@ -32,5 +32,5 @@ tar -xzf "$OUTPUT" -C "$work/offline"
 (
   cd "$work/offline/companion/plugins/whatsapp/connector"
   GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOMODCACHE="$work/empty-modcache" \
-    GOCACHE="$work/go-cache" CGO_ENABLED=1 go build -mod=vendor -o "$work/bridge" ./cmd/peppy-connector-bridge-whatsapp
+    GOCACHE="$work/go-cache" CGO_ENABLED=1 go build -mod=vendor -o "$work/bridge" ./cmd/peppy-network-whatsapp
 )

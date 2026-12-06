@@ -30,8 +30,8 @@ below. Some modules (test helpers and modules required only by other modules' te
 list but are not linked into the binary; they are listed anyway so the inventory is exact.
 
 Full licence texts ship inside each module's source; the inventory names the file per module. The
-connector image carries a copy of the licence files of every module linked into the bridge binary
-under `/usr/share/doc/peppy-connector-whatsapp/licenses/`.
+server package carries a copy of the licence files of every module linked into the program under
+`server/licenses/`.
 
 | Module | Version | Licence |
 | --- | --- | --- |

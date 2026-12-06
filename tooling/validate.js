@@ -10,9 +10,27 @@ const MIB = 1024 * KIB;
 const MAX_FILES = 500;
 const MAX_FILE_BYTES = 4 * MIB;
 const MAX_UNPACKED_BYTES = 40 * MIB;
-const MAX_PACKED_BYTES = 20 * MIB;
 const MAX_ICON_BYTES = 256 * KIB;
 const MAX_ORIGINS = 8;
+// Peppy's bridge reads the desktop manifest with this cap when it binds a combined package (plugin/pkg/pkg.go).
+export const MAX_MANIFEST_BYTES = 64 * KIB;
+// Limits for the packager. A desktop-only ZIP keeps the 20 MiB publishing cap; a combined ZIP may reach the shared
+// 128 MiB archive ceiling. `validateAvailable` checks only that shared ceiling.
+export const PACKAGE_LIMITS = {
+  desktopPackedBytes: 20 * MIB,
+  archiveBytes: 128 * MIB,
+  entries: 2000,
+  serverFileBytes: 160 * MIB,
+  serverUnpackedBytes: 256 * MIB,
+};
+const MAX_PATH_BYTES = 1024;
+const MAX_COMPONENT_BYTES = 255;
+const SERVER_ROOT = 'server';
+const SERVER_FILES = new Set(['COPYING', 'LICENSE', 'SOURCE', 'THIRD_PARTY_NOTICES.md', 'whatsmeow-send-safety.patch']);
+const SERVER_DIRS = new Set(['bin', 'licenses']);
+const SERVER_PLATFORM = /^linux-(amd64|arm64)$/;
+const GENERATED_MANIFEST = 'peppy-network.json';
+const PROGRAM_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const PERMISSIONS = new Set(['conversations:list', 'messages:read:open', 'messages:read:all', 'contacts:read', 'media:read', 'storage']);
 const ICONS = new Set([
   'puzzle', 'inbox', 'message-circle', 'file-text', 'languages', 'sparkles', 'bookmark', 'star', 'tag', 'calendar',
@@ -28,22 +46,24 @@ const PLUGIN_ID_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 const CONTRIBUTION_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/;
 const IMAGE_PATH = /\.(png|jpe?g|webp)$/i;
-const RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
-const INVALID_NAME = /[<>:"\\|?*\x00-\x1f]/;
+// Peppy's crates/plugin-package/src/paths.rs: control characters (C0 and C1, including U+007F), Windows-forbidden
+// characters and backslashes are refused in any name.
+const FORBIDDEN_CHARACTER = /[\\:<>"|?*\p{Cc}]/u;
+const WINDOWS_RESERVED_STEM = /^(CON|PRN|AUX|NUL|(COM|LPT)[1-9])$/;
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 
+// Validates the desktop tree and returns the validated manifest object. The packager reuses that object.
 export async function validateTree(root) {
   const files = new Map();
-  const entries = [];
   let count = 0;
   let bytes = 0;
   async function visit(directory, prefix = '') {
     for (const name of await readdir(directory)) {
       const path = join(directory, name);
       const relative = prefix ? `${prefix}/${name}` : name;
-      if (hasInvalidName(name)) throw new Error('Invalid package path');
+      checkEntryName(relative);
+      if (relative === SERVER_ROOT) throw new Error('server/ is reserved for the network program');
       const info = await lstat(path);
-      entries.push(relative);
       if (info.isDirectory()) {
         await visit(path, relative);
         continue;
@@ -58,28 +78,163 @@ export async function validateTree(root) {
     }
   }
   await visit(root);
-  assertNoCollisions(entries);
+  assertNoCollisions([...files.keys()]);
   if (!files.has('peppy-plugin.json')) throw new Error('Missing manifest');
   const manifest = await readManifest(root);
   await validateManifest(root, manifest, files);
   for (const path of files.keys()) {
     if (path.startsWith('assets/')) await assertImage(join(root, path), 'Assets must be PNG, JPEG or WebP images');
   }
+  return manifest;
 }
 
-export function assertNoCollisions(paths) {
-  const seen = new Set();
-  for (const path of paths) {
-    const key = path.normalize('NFC').toLowerCase();
-    if (seen.has(key)) throw new Error('Package contains colliding paths');
-    seen.add(key);
+// Checks one full name from the ZIP root against both readers: Peppy's paths.rs for every name, and the
+// size rules that apply to the whole path and to each component.
+export function checkEntryName(name) {
+  const reject = (reason) => new Error(`Invalid package path (${reason}): ${JSON.stringify(name)}`);
+  if (name.length === 0 || Buffer.byteLength(name, 'utf8') > MAX_PATH_BYTES) throw reject('length');
+  if (name.startsWith('/')) throw reject('absolute');
+  if (FORBIDDEN_CHARACTER.test(name)) throw reject('forbidden character');
+  if (name !== name.normalize('NFC')) throw reject('not NFC');
+  for (const component of name.split('/')) {
+    if (component === '' || component === '.' || component === '..') throw reject('path segment');
+    if (Buffer.byteLength(component, 'utf8') > MAX_COMPONENT_BYTES) throw reject('component length');
+    if (/[. ]$/.test(component)) throw reject('trailing dot or space');
+    if (WINDOWS_RESERVED_STEM.test(component.split('.')[0].toUpperCase())) throw reject('Windows reserved name');
   }
 }
 
-export async function validatePackedSize(archive) {
-  if ((await stat(archive)).size > MAX_PACKED_BYTES) throw new Error('Package exceeds packed size limit');
+// Refuses duplicates and case or NFC collisions, and a name that is also a folder of another name. Folders are
+// compared as the readers compare them, so a file `Server` conflicts with the `server/` folder. Pass file names
+// only: a folder is never packaged as an entry.
+export function assertNoCollisions(paths) {
+  const files = new Map();
+  for (const path of paths) {
+    const key = collisionKey(path);
+    if (files.has(key)) throw new Error('Package contains colliding paths');
+    files.set(key, path);
+  }
+  const folders = new Map();
+  for (const path of paths) {
+    const parts = path.split('/');
+    for (let depth = 1; depth < parts.length; depth += 1) {
+      const folder = parts.slice(0, depth).join('/');
+      const key = collisionKey(folder);
+      if (files.has(key)) throw new Error('Package contains colliding paths');
+      if (folders.has(key) && folders.get(key) !== folder) throw new Error('Package contains colliding paths');
+      folders.set(key, folder);
+    }
+  }
 }
 
+function collisionKey(path) {
+  return path.normalize('NFC').toLowerCase();
+}
+
+// Combined packages accept only printable ASCII names (U+0020 to U+007E). Peppy's bridge compares names with Go's
+// strings.ToLower, and JavaScript's full case mapping can disagree with it outside ASCII (for example `İ` and `i`).
+// On ASCII the two agree, so the case-collision check below matches the bridge. Desktop-only packages are unchanged.
+const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
+
+export function assertPrintableAscii(names) {
+  for (const name of names) {
+    if (!PRINTABLE_ASCII.test(name)) {
+      throw new Error(`Combined packages need printable ASCII names; ${JSON.stringify(name)} is not`);
+    }
+  }
+}
+
+// Checks every emitted name of an assembled package, and the whole set together.
+export function assertPackageNames(names) {
+  for (const name of names) checkEntryName(name);
+  assertNoCollisions(names);
+}
+
+export function assertPackedSize(size, limit = PACKAGE_LIMITS.archiveBytes) {
+  if (size > limit) throw new Error('Package exceeds packed size limit');
+}
+
+export async function validatePackedSize(archive, limit = PACKAGE_LIMITS.archiveBytes) {
+  assertPackedSize((await stat(archive)).size, limit);
+}
+
+// Checks the optional server/ tree of a combined package: regular files and directories only, the fixed
+// top-level layout, supported platforms, and exactly one program per platform. Returns its files and programs.
+// `serverRoot` is the server/ directory itself.
+export async function validateServerTree(serverRoot, { program, limits = PACKAGE_LIMITS } = {}) {
+  if (!isString(program, 1, 64) || !PROGRAM_NAME.test(program)) throw new Error('Invalid network program');
+  await assertServerTopLevel(serverRoot);
+  const tree = { files: [], dirs: [], bytes: 0 };
+  await walkServer(serverRoot, '', tree, limits);
+  return { files: tree.files, programs: findPrograms(tree, program) };
+}
+
+async function assertServerTopLevel(root) {
+  let names;
+  try {
+    names = new Set(await readdir(root));
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('Missing server/ directory');
+    throw error;
+  }
+  if (names.has(GENERATED_MANIFEST)) throw new Error(`server/${GENERATED_MANIFEST} is generated by the packager`);
+  for (const name of names) {
+    if (!SERVER_FILES.has(name) && !SERVER_DIRS.has(name)) throw new Error(`Unexpected server/ entry: ${name}`);
+  }
+  for (const name of SERVER_FILES) {
+    if (!names.has(name)) throw new Error(`server/ is missing ${name}`);
+    if (!(await lstat(join(root, name))).isFile()) throw new Error(`server/${name} must be a regular file`);
+  }
+  if (!names.has('licenses')) throw new Error('server/ is missing licenses');
+  for (const name of SERVER_DIRS) {
+    if (names.has(name) && !(await lstat(join(root, name))).isDirectory()) throw new Error(`server/${name} must be a directory`);
+  }
+}
+
+async function walkServer(directory, prefix, tree, limits) {
+  for (const name of await readdir(directory)) {
+    const path = join(directory, name);
+    const relative = prefix ? `${prefix}/${name}` : name;
+    checkEntryName(`${SERVER_ROOT}/${relative}`);
+    const info = await lstat(path);
+    if (info.isDirectory()) {
+      tree.dirs.push(relative);
+      await walkServer(path, relative, tree, limits);
+      continue;
+    }
+    if (!info.isFile()) throw new Error('server/ must contain regular files and directories only');
+    if (info.nlink > 1) throw new Error('Package must not contain hard links');
+    if (info.size > limits.serverFileBytes) throw new Error('server/ file exceeds size limit');
+    tree.bytes += info.size;
+    if (tree.bytes > limits.serverUnpackedBytes) throw new Error('server/ exceeds unpacked size limit');
+    tree.files.push({ path: relative, abs: path, size: info.size });
+  }
+}
+
+function findPrograms({ files, dirs }, program) {
+  for (const dir of dirs) {
+    const parts = dir.split('/');
+    if (parts[0] === 'bin' && parts.length > 1 && (parts.length !== 2 || !SERVER_PLATFORM.test(parts[1]))) {
+      throw new Error(`Unsupported server platform: ${dir}`);
+    }
+  }
+  const programs = [];
+  for (const file of files) {
+    if (!file.path.startsWith('bin/')) continue;
+    const parts = file.path.split('/');
+    if (parts.length !== 3 || !SERVER_PLATFORM.test(parts[1])) throw new Error(`Unexpected server entry: ${file.path}`);
+    if (parts[2] !== program) throw new Error(`Unexpected server program: ${file.path}`);
+    programs.push({ platform: `linux/${parts[1].slice('linux-'.length)}`, path: file.path, abs: file.abs, size: file.size });
+  }
+  if (programs.length === 0) throw new Error(`server/ has no program ${program}`);
+  for (const dir of dirs.filter((entry) => entry.startsWith('bin/'))) {
+    if (!programs.some((entry) => entry.path === `${dir}/${program}`)) throw new Error(`server/${dir} has no ${program}`);
+  }
+  return programs;
+}
+
+// Checks each registered plugin's desktop source and any existing artifact. The artifact check is only the shared
+// 128 MiB archive ceiling: a desktop-only ZIP's 20 MiB publishing cap is enforced by `pnpm run package`.
 export async function validateAvailable() {
   for (const plugin of plugins) {
     try {
@@ -99,10 +254,6 @@ export async function validateAvailable() {
     }
     console.log(`${plugin.id}: validated source`);
   }
-}
-
-function hasInvalidName(name) {
-  return RESERVED_NAME.test(name) || INVALID_NAME.test(name) || /[. ]$/.test(name);
 }
 
 async function readManifest(root) {

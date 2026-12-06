@@ -19,7 +19,9 @@ import (
 	"github.com/mattv8/peppy/services/connector/bridge/network"
 	"github.com/mattv8/peppy/services/connector/bridge/store"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types/events"
+	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
 // NetworkID is the registry id of the WhatsApp network.
@@ -193,6 +195,27 @@ func (n *Network) openAccount(ctx context.Context, acct *account) error {
 	db, err := sess.store.OpenAccount(ctx, NetworkID, acct.id)
 	if err != nil {
 		return err
+	}
+	container := sqlstore.NewWithDB(db, "sqlite3", waLog.Noop)
+	if err := container.Upgrade(ctx); err != nil {
+		return err
+	}
+	devices, err := container.GetAllDevices(ctx)
+	if err != nil {
+		return err
+	}
+	if len(devices) == 0 {
+		logf("removing indexed account without device identity")
+		if err := sess.store.DeleteAccount(ctx, NetworkID, acct.id); err != nil {
+			return err
+		}
+		if _, err := sess.index.ExecContext(ctx, `DELETE FROM accounts WHERE id = ?`, acct.id); err != nil {
+			return err
+		}
+		n.mu.Lock()
+		delete(n.accounts, acct.id)
+		n.mu.Unlock()
+		return n.setStatus(ctx, acct, network.AccountLoggedOut)
 	}
 	client, err := n.factory(ctx, db)
 	if err != nil {

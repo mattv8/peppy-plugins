@@ -11,7 +11,7 @@ cd /path/to/peppy-plugins
 PEPPY_SRC=/path/to/peppy tooling/go-work.sh
 cd plugins/whatsapp/connector
 go test -race -count=1 ./...
-go build ./cmd/peppy-connector-bridge-whatsapp
+go build ./cmd/peppy-network-whatsapp
 ```
 
 `tooling/go-work.sh` writes the gitignored `go.work`; `go.work.example` shows its shape. The
@@ -26,5 +26,6 @@ SQLCipher driver needs cgo.
   reactions; history import (bounded); media download (bounded); text sends with reply quotes,
   refusing broadcast, status and newsletter chats. `inbound.go`, `history.go`, `media.go` and
   `send.go` hold that work.
-- `cmd/peppy-connector-bridge-whatsapp`: the host main with the WhatsApp network registered.
-- `Dockerfile`: builds the bridge on a Peppy connector image (see the header of the file).
+- `cmd/peppy-network-whatsapp`: the plugin program (`sdk.Serve`) for the WhatsApp network.
+- `Dockerfile`: builds the package's `server/` folder against a Peppy checkout (see the header of
+  the file).

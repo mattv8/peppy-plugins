@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile, symlink, link, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { assertNoCollisions, validateTree } from './validate.js';
+import { assertNoCollisions, assertPrintableAscii, checkEntryName, validateTree } from './validate.js';
 
 const MIB = 1024 * 1024;
 const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
@@ -151,3 +151,65 @@ test('rejects networks on a view', () =>
     await writePackage(root, { manifest: { contributes: { views: [{ id: 'inbox', title: 'Inbox', networks: ['whatsapp'] }] } } });
     await assert.rejects(validateTree(root), /Invalid contributions/);
   }));
+
+test('reserves the server/ top-level name for the network program', () =>
+  withPackage(async (root) => {
+    await writePackage(root);
+    await mkdir(join(root, 'server'));
+    await assert.rejects(validateTree(root), /server\/ is reserved/);
+  }));
+
+// Boundary fixtures for Peppy's name rules (crates/plugin-package/src/paths.rs and the bridge's collision check).
+const segments = (...lengths) => lengths.map((length) => 'a'.repeat(length)).join('/');
+
+test('accepts the 1024-byte full path and refuses 1025 bytes', () => {
+  const at = segments(255, 255, 255, 254, 1);
+  assert.equal(Buffer.byteLength(at), 1024);
+  assert.doesNotThrow(() => checkEntryName(at));
+  const over = segments(255, 255, 255, 254, 2);
+  assert.equal(Buffer.byteLength(over), 1025);
+  assert.throws(() => checkEntryName(over), /length/);
+});
+
+test('accepts a 255-byte component and refuses 256 bytes, counting UTF-8 bytes', () => {
+  assert.doesNotThrow(() => checkEntryName(`${'a'.repeat(252)}.js`));
+  assert.throws(() => checkEntryName(`${'a'.repeat(253)}.js`), /component length/);
+  assert.doesNotThrow(() => checkEntryName(`${'é'.repeat(126)}.js`));
+  assert.throws(() => checkEntryName(`${'é'.repeat(127)}.js`), /component length/);
+  assert.throws(() => checkEntryName(`${'é'.repeat(128)}`), /component length/);
+});
+
+test('refuses control characters, including U+007F and C1 controls', () => {
+  for (const name of ['a\u007f.js', 'a\u0085.js', 'a\u009f.js', 'a\u0000.js', 'a\tb.js']) {
+    assert.throws(() => checkEntryName(name), /forbidden character/, JSON.stringify(name));
+  }
+});
+
+test('refuses names that are not NFC', () => {
+  assert.throws(() => checkEntryName('cafe\u0301.png'), /not NFC/);
+  assert.doesNotThrow(() => checkEntryName('caf\u00e9.png'));
+});
+
+test('applies the Windows reserved and trailing-character rules to every component', () => {
+  for (const name of ['docs/CON.md', 'COM1.js', 'lpt9/x.js', 'a/x.', 'a/x ', 'a//b', './x', 'a/../b', 'C:x', 'a\\b']) {
+    assert.throws(() => checkEntryName(name), /Invalid package path/, name);
+  }
+  for (const name of ['CONTEXT.js', 'COM10.js', 'nullable.js', 'server/peppy-network.json']) {
+    assert.doesNotThrow(() => checkEntryName(name), name);
+  }
+});
+
+test('a folder and a file of the same name collide, including by case', () => {
+  assert.throws(() => assertNoCollisions(['a', 'a/b.js']), /colliding/);
+  assert.throws(() => assertNoCollisions(['Server', 'server/peppy-network.json']), /colliding/);
+  assert.throws(() => assertNoCollisions(['Foo/a.js', 'foo/b.js']), /colliding/);
+  assert.doesNotThrow(() => assertNoCollisions(['Foo/a.js', 'Foo/b.js']));
+});
+
+test('printable ASCII names only for combined packages', () => {
+  assert.doesNotThrow(() => assertPrintableAscii(['main.js', 'server/bin/linux-amd64/peppy-network-whatsapp', 'a b.txt']));
+  assert.throws(() => assertPrintableAscii(['\u0130.txt']), /printable ASCII/);
+  assert.throws(() => assertPrintableAscii(['caf\u00e9.txt']), /printable ASCII/);
+  assert.throws(() => assertPrintableAscii(['tab\tname']), /printable ASCII/);
+  assert.throws(() => assertPrintableAscii(['\u007f']), /printable ASCII/);
+});

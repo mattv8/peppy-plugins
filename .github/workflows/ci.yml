@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
         with:
           version: 12.8.1
@@ -26,7 +28,8 @@ jobs:
       - run: pnpm run check
       - run: pnpm test
       - run: pnpm run validate
-  go:
+      - run: bash .github/tests/release-publisher.test.sh
+  connector:
     runs-on: ubuntu-latest
     env:
       PEPPY_REF: ${{ github.event.inputs.peppy_ref || 'production' }}
@@ -34,51 +37,82 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           path: companion
+          persist-credentials: false
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           repository: mattv8/peppy
           ref: ${{ env.PEPPY_REF }}
           path: peppy
           persist-credentials: false
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
         with:
-          go-version: '1.26'
-      - name: Write go.work against the Peppy checkout
+          version: 12.8.1
+          run_install: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: companion/pnpm-lock.yaml
+      - name: Prepare dependencies
+        working-directory: companion
+        run: pnpm install --frozen-lockfile
+      - name: Check tracked Go formatting
+        working-directory: companion
+        run: |
+          set -euo pipefail
+          git ls-files -z '*.go' | docker run --rm -i -v "$PWD:/c:ro" -w /c \
+            golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 \
+            sh -ec 'files=$(xargs -0 -r gofmt -l); if [ -n "$files" ]; then printf "Go files need formatting:\n%s\n" "$files"; exit 1; fi'
+      - name: Vet and test connector
         working-directory: companion
         env:
           PEPPY_SRC: ${{ github.workspace }}/peppy
-        run: tooling/go-work.sh
-      - name: Vet, test and format the connector
-        working-directory: companion/plugins/whatsapp/connector
         run: |
-          go vet ./...
-          go test -race -count=1 ./...
-          # Tracked sources only: build/ holds the patched upstream whatsmeow, which is not ours to format.
-          test -z "$(git ls-files -z -- '*.go' | xargs -0 -r gofmt -l)"
-      - name: Check connector licences
+          set -euo pipefail
+          docker run --rm -v "$PWD:/c" -v "$PEPPY_SRC:/p" \
+            -w /c/plugins/whatsapp/connector \
+            golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 \
+            sh -ec 'printf "go 1.26.0\n\nuse (\n\t/c/plugins/whatsapp/connector\n\t/p/services/connector/bridge\n)\n" > /tmp/go.work; export GOWORK=/tmp/go.work; sh prepare-whatsmeow.sh; /c/tooling/check-go-licenses.sh; go vet ./...; go test -race ./...'
+      - name: Build and check package
         working-directory: companion
-        run: tooling/check-go-licenses.sh
-  image:
-    runs-on: ubuntu-latest
-    env:
-      PEPPY_REF: ${{ github.event.inputs.peppy_ref || 'production' }}
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          path: companion
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          repository: mattv8/peppy
-          ref: ${{ env.PEPPY_REF }}
-          path: peppy
-          persist-credentials: false
-      # The stand-in base is Peppy's connector runtime base, so the ldd guard in the Dockerfile proves
-      # the bridge loads there. Keep this digest in sync with Peppy's connector Dockerfile.
-      - name: Build the WhatsApp connector image
+        env:
+          PEPPY_SRC: ${{ github.workspace }}/peppy
+        run: |
+          set -euo pipefail
+          peppy_revision=$(git -C "$PEPPY_SRC" rev-parse HEAD)
+          docker buildx build --build-context "peppy=$PEPPY_SRC" --platform linux/amd64 \
+            --build-arg "COMPANION_REVISION=$GITHUB_SHA" --build-arg "PEPPY_REVISION=$peppy_revision" \
+            -f plugins/whatsapp/connector/Dockerfile --output "type=local,dest=$RUNNER_TEMP/server" .
+          pnpm run package whatsapp -- --server "$RUNNER_TEMP/server"
+          (cd artifacts/whatsapp && sha256sum -c whatsapp.zip.sha256)
+          docker run --rm -v "$PWD:/c" -v "$PEPPY_SRC:/p" \
+            -e PEPPY_PLUGIN_PACKAGE=/c/artifacts/whatsapp/whatsapp.zip \
+            -e PEPPY_PLUGIN_VERSION="$(node -p "require('./plugins/whatsapp/desktop/peppy-plugin.json').version")" \
+            -w /c/plugins/whatsapp/connector \
+            golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 \
+            sh -ec 'printf "go 1.26.0\n\nuse (\n\t/c/plugins/whatsapp/connector\n\t/p/services/connector/bridge\n)\n" > /tmp/go.work; GOWORK=/tmp/go.work go test -count=1 ./packagecheck/...'
+      - name: Launch packaged amd64 program through Peppy
         working-directory: companion
-        run: >-
-          docker build
-          --build-context peppy=${{ github.workspace }}/peppy
-          --build-arg PEPPY_CONNECTOR_IMAGE=debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251
-          -f plugins/whatsapp/connector/Dockerfile
-          -t peppy-connector-whatsapp:ci .
+        env:
+          PEPPY_SRC: ${{ github.workspace }}/peppy
+        run: |
+          set -euo pipefail
+          docker run --rm --platform linux/amd64 -v "$PWD:/c" -v "$PEPPY_SRC:/p" -v "$RUNNER_TEMP:/out" \
+            -e PEPPY_PLUGIN_PACKAGE=/c/artifacts/whatsapp/whatsapp.zip \
+            -e PEPPY_PLUGIN_VERSION="$(node -p "require('./plugins/whatsapp/desktop/peppy-plugin.json').version")" \
+            -e PEPPY_BRIDGE_BINARY=/out/peppy-connector-bridge -e PEPPY_REQUIRE_LAUNCH_TEST=1 \
+            -w /c/plugins/whatsapp/connector \
+            golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 \
+            sh -ec 'cd /p/services/connector/bridge; GOWORK=off go build -buildvcs=false -trimpath -o /out/peppy-connector-bridge ./cmd/peppy-connector-bridge; cd /c/plugins/whatsapp/connector; printf "go 1.26.0\n\nuse (\n\t/c/plugins/whatsapp/connector\n\t/p/services/connector/bridge\n)\n" > /tmp/go.work; if ! GOWORK=/tmp/go.work go test -json -count=1 ./packagecheck/... > /out/launch-test.json; then cat /out/launch-test.json; exit 1; fi; cat /out/launch-test.json; grep -E "\"Action\":\"pass\".*\"Test\":\"TestLaunchShippedProgram\"" /out/launch-test.json'
+      - name: Verify package with Peppy desktop reader
+        working-directory: companion
+        env:
+          PEPPY_SRC: ${{ github.workspace }}/peppy
+        run: |
+          set -euo pipefail
+          test -f "$PEPPY_SRC/crates/plugin-package/tests/external_package.rs" || { echo "Peppy revision must include the external package reader test." >&2; exit 1; }
+          docker run --rm --platform linux/amd64 -v "$PWD:/c:ro" -v "$PEPPY_SRC:/p:ro" -w /p \
+            -e PEPPY_PLUGIN_PACKAGE=/c/artifacts/whatsapp/whatsapp.zip -e PEPPY_PLUGIN_ID=pro.peppy.whatsapp \
+            -e CARGO_TARGET_DIR=/tmp/peppy-target \
+            rust:1.98.1-slim-bookworm@sha256:ff521445a372125ed4f76e1453a1f8098f2d05332d1601d30db1c1f62757e730 \
+            sh -ec 'apt-get update; apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev; cargo test --locked -p peppy-plugin-package --test external_package'
