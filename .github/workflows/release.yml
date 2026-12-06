@@ -3,15 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Connector for WhatsApp version (plugin and image)
-        required: true
-        type: string
-      peppy_connector_image:
-        description: Peppy connector image pinned by digest
+        description: Plugin and connector version
         required: true
         type: string
       peppy_ref:
-        description: Peppy production commit SHA
+        description: Peppy commit containing the connector plugin SDK
+        required: true
+        type: string
+      min_peppy_version:
+        description: Minimum compatible Peppy version
         required: true
         type: string
 permissions: {}
@@ -20,96 +20,26 @@ concurrency:
   cancel-in-progress: false
 env:
   VERSION: ${{ inputs.version }}
-  PEPPY_CONNECTOR_IMAGE: ${{ inputs.peppy_connector_image }}
   PEPPY_REF: ${{ inputs.peppy_ref }}
-  IMAGE: hub.docker.visnovsky.us/library/peppy-connector-whatsapp
+  MIN_PEPPY_VERSION: ${{ inputs.min_peppy_version }}
 jobs:
-  package:
+  build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      zip_sha256: ${{ steps.package_hash.outputs.sha256 }}
     steps:
-      - name: Guard main and validate inputs
+      - name: Validate dispatch
         shell: bash
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-          [[ "$PEPPY_CONNECTOR_IMAGE" =~ ^hub\.docker\.visnovsky\.us/library/peppy-connector@sha256:[0-9a-f]{64}$ ]] || exit 1
+          version_pattern='^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
+          [[ "$VERSION" =~ $version_pattern ]] || { echo "version must be X.Y.Z with at most 9 digits per component and no leading zeros" >&2; exit 1; }
+          [[ "$MIN_PEPPY_VERSION" =~ $version_pattern ]] || { echo "min_peppy_version must be X.Y.Z with at most 9 digits per component and no leading zeros" >&2; exit 1; }
           [[ "$PEPPY_REF" =~ ^[0-9a-f]{40}$ ]] || exit 1
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Verify manifest version and signing key
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$(jq -r .version plugins/whatsapp/desktop/peppy-plugin.json)" == "$VERSION" ]]
-          [[ -s cosign.pub ]] || { echo "Missing cosign.pub: commit the companion signing public key before release." >&2; exit 1; }
-      - name: Refuse existing release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          error=$(mktemp)
-          trap 'rm -f "$error"' EXIT
-          if release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/whatsapp-v$VERSION" 2>"$error"); then
-            if [[ "$(jq -r .draft <<<"$release")" == true ]]; then
-              echo "Draft release exists; follow the recovery steps in CONTRIBUTING.md." >&2
-            else
-              echo "Published release already exists." >&2
-            fi
-            exit 1
-          elif ! grep -q 'HTTP 404' "$error"; then
-            cat "$error" >&2
-            exit 1
-          fi
-          # The release-by-tag endpoint may not expose drafts; list all releases as well.
-          if gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            | jq -se --arg tag "whatsapp-v$VERSION" '[.[][] | select(.tag_name == $tag)] | length == 0' >/dev/null; then
-            :
-          else
-            echo "Release or draft exists, or release listing failed; see CONTRIBUTING.md recovery." >&2
-            exit 1
-          fi
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
-        with:
-          version: 12.8.1
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 26
-          cache: pnpm
-      - name: Package plugin
-        run: |
-          set -euo pipefail
-          pnpm install --frozen-lockfile
-          pnpm run validate
-          pnpm run package whatsapp
-          cd artifacts/whatsapp
-          sha256sum whatsapp.zip > whatsapp.zip.sha256
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: whatsapp-plugin
-          path: |
-            artifacts/whatsapp/whatsapp.zip
-            artifacts/whatsapp/whatsapp.zip.sha256
-          if-no-files-found: error
-  image:
-    if: github.ref == 'refs/heads/main'
-    needs: package
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      contents: read
-    outputs:
-      digest: ${{ steps.publish.outputs.digest }}
-      base: ${{ steps.publish.outputs.base }}
-      peppy_ref: ${{ steps.publish.outputs.peppy_ref }}
-      companion_ref: ${{ steps.publish.outputs.companion_ref }}
-    steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           ref: ${{ github.sha }}
@@ -122,321 +52,209 @@ jobs:
           path: peppy
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify Peppy revision
-        run: git -C peppy merge-base --is-ancestor "$PEPPY_REF" refs/remotes/origin/production
+      - name: Require Peppy revision on production
+        run: |
+          set -euo pipefail
+          git -C "$GITHUB_WORKSPACE/peppy" fetch --no-tags origin +refs/heads/production:refs/remotes/origin/production
+          if ! git -C "$GITHUB_WORKSPACE/peppy" merge-base --is-ancestor "$PEPPY_REF" refs/remotes/origin/production; then
+            echo "peppy_ref must be an ancestor of mattv8/peppy's protected production branch; use a merged commit." >&2
+            exit 1
+          fi
+      - name: Verify source and version
+        working-directory: companion
+        run: |
+          set -euo pipefail
+          test -d "$GITHUB_WORKSPACE/peppy/services/connector/bridge/plugin/sdk"
+          test "$(git -C "$GITHUB_WORKSPACE/peppy" rev-parse HEAD)" = "$PEPPY_REF"
+          test "$(jq -r .version plugins/whatsapp/desktop/peppy-plugin.json)" = "$VERSION"
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 12.8.1
+          run_install: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: companion/pnpm-lock.yaml
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version: '1.27.3'
           cache: false
-      - name: Build and verify source archive
+      - name: Check desktop and tooling
+        working-directory: companion
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm run check
+          pnpm test
+          pnpm run validate
+      - name: Vet and test connector
+        working-directory: companion
+        env:
+          PEPPY_SRC: ${{ github.workspace }}/peppy
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/c" -v "$PEPPY_SRC:/p" \
+            -w /c/plugins/whatsapp/connector \
+            golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 \
+            sh -ec 'printf "go 1.26.0\n\nuse (\n\t/c/plugins/whatsapp/connector\n\t/p/services/connector/bridge\n)\n" > /tmp/go.work; export GOWORK=/tmp/go.work; sh prepare-whatsmeow.sh; /c/tooling/check-go-licenses.sh; go vet ./...; go test -race ./...'
+      - name: Build and compare server trees and packages
+        working-directory: companion
+        env:
+          PEPPY_SRC: ${{ github.workspace }}/peppy
+        run: |
+          set -euo pipefail
+          for output in "$RUNNER_TEMP/server-a" "$RUNNER_TEMP/server-b"; do
+            echo "Independent server build: $output"
+            docker buildx build --no-cache --progress=plain --build-context "peppy=$PEPPY_SRC" --platform linux/amd64 \
+              --build-arg "COMPANION_REVISION=$GITHUB_SHA" --build-arg "PEPPY_REVISION=$PEPPY_REF" \
+              -f plugins/whatsapp/connector/Dockerfile --output "type=local,dest=$output" .
+          done
+          diff -qr "$RUNNER_TEMP/server-a" "$RUNNER_TEMP/server-b"
+          (cd "$RUNNER_TEMP/server-a" && find . -printf '%y %m %p\n' | LC_ALL=C sort) > "$RUNNER_TEMP/modes-a"
+          (cd "$RUNNER_TEMP/server-b" && find . -printf '%y %m %p\n' | LC_ALL=C sort) > "$RUNNER_TEMP/modes-b"
+          cmp "$RUNNER_TEMP/modes-a" "$RUNNER_TEMP/modes-b"
+          pnpm run package whatsapp -- --server "$RUNNER_TEMP/server-a"
+          cp artifacts/whatsapp/whatsapp.zip "$RUNNER_TEMP/first.zip"
+          pnpm run package whatsapp -- --server "$RUNNER_TEMP/server-b"
+          cmp "$RUNNER_TEMP/first.zip" artifacts/whatsapp/whatsapp.zip
+          (cd artifacts/whatsapp && sha256sum -c whatsapp.zip.sha256)
+      - name: Record ZIP digest
+        id: package_hash
+        working-directory: companion/artifacts/whatsapp
+        run: echo "sha256=$(sha256sum whatsapp.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Launch packaged amd64 program through Peppy
+        working-directory: companion
+        env:
+          PEPPY_SRC: ${{ github.workspace }}/peppy
+        run: |
+          set -euo pipefail
+          docker run --rm --platform linux/amd64 -v "$PWD:/c" -v "$PEPPY_SRC:/p" -v "$RUNNER_TEMP:/out" \
+            -e PEPPY_PLUGIN_PACKAGE=/c/artifacts/whatsapp/whatsapp.zip \
+            -e PEPPY_PLUGIN_VERSION="$VERSION" -e PEPPY_BRIDGE_BINARY=/out/peppy-connector-bridge \
+            -e PEPPY_REQUIRE_LAUNCH_TEST=1 -w /c/plugins/whatsapp/connector \
+            golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 \
+            sh -ec 'cd /p/services/connector/bridge; GOWORK=off go build -buildvcs=false -trimpath -o /out/peppy-connector-bridge ./cmd/peppy-connector-bridge; cd /c/plugins/whatsapp/connector; printf "go 1.26.0\n\nuse (\n\t/c/plugins/whatsapp/connector\n\t/p/services/connector/bridge\n)\n" > /tmp/go.work; if ! GOWORK=/tmp/go.work go test -json -count=1 ./packagecheck/... > /out/launch-test.json; then cat /out/launch-test.json; exit 1; fi; cat /out/launch-test.json; grep -E "\"Action\":\"pass\".*\"Test\":\"TestLaunchShippedProgram\"" /out/launch-test.json'
+      - name: Verify package with Peppy
+        working-directory: companion
+        env:
+          PEPPY_SRC: ${{ github.workspace }}/peppy
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/c" -v "$PEPPY_SRC:/p" \
+            -e PEPPY_PLUGIN_PACKAGE=/c/artifacts/whatsapp/whatsapp.zip \
+            -e PEPPY_PLUGIN_VERSION="$VERSION" -w /c/plugins/whatsapp/connector \
+            golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 \
+            sh -ec 'printf "go 1.26.0\n\nuse (\n\t/c/plugins/whatsapp/connector\n\t/p/services/connector/bridge\n)\n" > /tmp/go.work; GOWORK=/tmp/go.work go test -count=1 ./packagecheck/...'
+      - name: Verify package with Peppy desktop reader
+        working-directory: companion
+        env:
+          PEPPY_SRC: ${{ github.workspace }}/peppy
+        run: |
+          set -euo pipefail
+          test -f "$PEPPY_SRC/crates/plugin-package/tests/external_package.rs" || { echo "Pinned Peppy revision must include the external package reader test." >&2; exit 1; }
+          docker run --rm --platform linux/amd64 -v "$PWD:/c:ro" -v "$PEPPY_SRC:/p:ro" -w /p \
+            -e PEPPY_PLUGIN_PACKAGE=/c/artifacts/whatsapp/whatsapp.zip -e PEPPY_PLUGIN_ID=pro.peppy.whatsapp \
+            -e CARGO_TARGET_DIR=/tmp/peppy-target \
+            rust:1.98.1-slim-bookworm@sha256:ff521445a372125ed4f76e1453a1f8098f2d05332d1601d30db1c1f62757e730 \
+            sh -ec 'apt-get update; apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev; cargo test --locked -p peppy-plugin-package --test external_package'
+      - name: Build source archive
         working-directory: companion
         env:
           COMPANION_REPO: ${{ github.workspace }}/companion
           COMPANION_REVISION: ${{ github.sha }}
           PEPPY_REPO: ${{ github.workspace }}/peppy
           PEPPY_REVISION: ${{ env.PEPPY_REF }}
-          OUTPUT: ${{ runner.temp }}/whatsapp-connector-source.tar.gz
+          OUTPUT: ${{ github.workspace }}/companion/artifacts/whatsapp/whatsapp-connector-source.tar.gz
         run: |
           set -euo pipefail
           bash plugins/whatsapp/connector/package-source.sh
-          { tar --version | sed -n '1p'; gzip --version | sed -n '1p'; } | tee "$RUNNER_TEMP/whatsapp-source-tools.txt"
-          (cd "$RUNNER_TEMP" && sha256sum whatsapp-connector-source.tar.gz > whatsapp-connector-source.tar.gz.sha256)
+          (cd artifacts/whatsapp && sha256sum whatsapp-connector-source.tar.gz > whatsapp-connector-source.tar.gz.sha256)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: whatsapp-connector-source
+          name: whatsapp-package
           path: |
-            ${{ runner.temp }}/whatsapp-connector-source.tar.gz
-            ${{ runner.temp }}/whatsapp-connector-source.tar.gz.sha256
-            ${{ runner.temp }}/whatsapp-source-tools.txt
+            companion/artifacts/whatsapp/whatsapp.zip
+            companion/artifacts/whatsapp/whatsapp.zip.sha256
+            companion/artifacts/whatsapp/whatsapp-connector-source.tar.gz
+            companion/artifacts/whatsapp/whatsapp-connector-source.tar.gz.sha256
           if-no-files-found: error
           overwrite: true
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
-      - name: Verify base, sign and publish image
-        id: publish
-        working-directory: companion
-        shell: bash
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.sha }}
+          path: companion
+          persist-credentials: false
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          repository: mattv8/peppy
+          ref: ${{ env.PEPPY_REF }}
+          path: peppy
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: whatsapp-package
+          path: companion/artifacts/whatsapp
+      - name: Check archive hashes
+        working-directory: companion/artifacts/whatsapp
         env:
-          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
-          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-          PEPPY_COSIGN_PUBLIC_KEY: ${{ vars.PEPPY_COSIGN_PUBLIC_KEY }}
-          HARBOR_UNSIGNED_READS_CONFIRMED: ${{ vars.HARBOR_UNSIGNED_READS_CONFIRMED }}
+          EXPECTED_ZIP_SHA256: ${{ needs.build.outputs.zip_sha256 }}
         run: |
           set -euo pipefail
-          export DOCKER_CONFIG
-          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/docker-config.XXXXXX")
-          error=$(mktemp "$RUNNER_TEMP/inspect.XXXXXX")
-          cleanup() {
-            docker logout hub.docker.visnovsky.us >/dev/null 2>&1 || true
-            rm -rf "$DOCKER_CONFIG"
-            rm -f "$error"
-          }
-          trap cleanup EXIT
-          [[ -s cosign.pub ]] || { echo "Missing cosign.pub: commit the companion signing public key before release." >&2; exit 1; }
-          [[ -n "$COSIGN_PRIVATE_KEY" && -n "$COSIGN_PASSWORD" ]] || { echo "Missing cosign signing key or password." >&2; exit 1; }
-          if ! cosign public-key --key env://COSIGN_PRIVATE_KEY > "$DOCKER_CONFIG/derived.pem" ||
-             ! openssl pkey -pubin -in "$DOCKER_CONFIG/derived.pem" -outform DER -out "$DOCKER_CONFIG/derived.der" ||
-             ! openssl pkey -pubin -in cosign.pub -outform DER -out "$DOCKER_CONFIG/committed.der" ||
-             ! cmp -s "$DOCKER_CONFIG/derived.der" "$DOCKER_CONFIG/committed.der"; then
-            echo "Signing key cannot be decrypted or does not match cosign.pub; refusing to publish." >&2
-            exit 1
-          fi
-          curl_ok=true
-          http_status=$(curl --silent --show-error --max-time 20 --output "$DOCKER_CONFIG/harbor-policy.json" \
-            --write-out '%{http_code}' https://hub.docker.visnovsky.us/api/v2.0/projects/library) || curl_ok=false
-          if [[ "$http_status" == 200 ]]; then
-            if [[ "$curl_ok" != true ]] || ! jq -e '.metadata.enable_content_trust == "false" and .metadata.enable_content_trust_cosign == "false"' "$DOCKER_CONFIG/harbor-policy.json" >/dev/null; then
-              echo "Harbor policy does not confirm unsigned manifest reads; refusing to publish." >&2
-              exit 1
-            fi
-          elif [[ "$HARBOR_UNSIGNED_READS_CONFIRMED" == true ]]; then
-            echo "::notice::Harbor API returned HTTP $http_status (curl ok: $curl_ok); using operator attestation for unsigned manifest reads."
-          else
-            echo "Harbor API unavailable. Verify the library policy from a network with API access, then set release environment variable HARBOR_UNSIGNED_READS_CONFIRMED=true; see CONTRIBUTING.md." >&2
-            exit 1
-          fi
-          printf '%s' "$HARBOR_PASSWORD" | docker login hub.docker.visnovsky.us --username "$HARBOR_USERNAME" --password-stdin
-          base=$(docker buildx imagetools inspect --format '{{json .Image}}' "$PEPPY_CONNECTOR_IMAGE")
-          [[ "$(jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' <<<"$base")" == "$PEPPY_REF" ]]
-          if [[ -n "$PEPPY_COSIGN_PUBLIC_KEY" ]]; then
-            cosign verify --key env://PEPPY_COSIGN_PUBLIC_KEY "$PEPPY_CONNECTOR_IMAGE" >/dev/null
-          else
-            echo "::notice::PEPPY_COSIGN_PUBLIC_KEY is not configured; base signature not verified."
-          fi
-          mkdir -p "$DOCKER_CONFIG/base-output"
-          docker buildx build --platform linux/amd64 --build-arg "IMAGE_REF=$PEPPY_CONNECTOR_IMAGE" \
-            --output "type=local,dest=$DOCKER_CONFIG/base-output" -f - . <<'EOF'
-          ARG IMAGE_REF
-          FROM ${IMAGE_REF} AS base
-          COPY plugins/whatsapp/connector/debian-source-packages.sh /tmp/debian-source-packages.sh
-          RUN sh /tmp/debian-source-packages.sh > /tmp/debian-source-packages.txt
-          FROM scratch
-          COPY --from=base /tmp/debian-source-packages.txt /debian-source-packages.txt
-          EOF
-          cp "$DOCKER_CONFIG/base-output/debian-source-packages.txt" "$RUNNER_TEMP/debian-source-packages.txt"
-          [[ -s "$RUNNER_TEMP/debian-source-packages.txt" ]] || { echo "Empty Debian source list" >&2; exit 1; }
-          while read -r package version url; do
-            endpoint="https://snapshot.debian.org/mr/package/${url#https://snapshot.debian.org/package/}srcfiles"
-            if ! curl --fail --silent --show-error --retry 3 --retry-delay 2 --max-time 20 "$endpoint" \
-              | jq -e '.result | type == "array" and length > 0' >/dev/null; then
-              echo "Debian snapshot source unavailable: $package $version ($endpoint)" >&2
-              exit 1
-            fi
-          done < "$RUNNER_TEMP/debian-source-packages.txt"
-          immutable="$IMAGE:sha-$GITHUB_SHA"
-          licenses='GPL-3.0-only AND Apache-2.0 AND MPL-2.0 AND BSD-3-Clause AND MIT AND ISC AND Unlicense'
-          description='See the release notes and /usr/share/doc/peppy-connector-whatsapp/SOURCE for licences and source. Debian packages carry their own licences under /usr/share/doc.'
-          release_url="https://github.com/mattv8/peppy-plugins/releases/tag/whatsapp-v$VERSION"
-          format='{{json .Manifest.Digest}}'
-          lookup() {
-            local ref=$1 message rest
-            if docker buildx imagetools inspect --raw "$ref" >/dev/null 2>"$error"; then
-              return 0
-            fi
-            message=$(tr '[:upper:]' '[:lower:]' < "$error")
-            rest=${message//"$ref"/}
-            if [[ ! "$rest" =~ (^|[^[:xdigit:]])(401|403|412)([^[:xdigit:]]|$) &&
-                  "$rest" != *"unauthorized"* && "$rest" != *"token"* &&
-                  ( "$message" == *"manifest unknown"* || "$message" == *"manifest_unknown"* ||
-                    "$(cat "$error")" == *"$ref: not found"* ) ]]; then
-              return 1
-            fi
-            cat "$error" >&2
-            return 2
-          }
-          read_digest() {
-            local result
-            result=$(docker buildx imagetools inspect --format "$format" "$1")
-            [[ "$result" =~ ^\"(sha256:[0-9a-f]{64})\"$ ]] || { echo "Invalid registry digest for $1" >&2; return 1; }
-            printf '%s' "${BASH_REMATCH[1]}"
-          }
-          if lookup "$IMAGE:$VERSION"; then
-            version_digest=$(read_digest "$IMAGE:$VERSION")
-            version_image=$(docker buildx imagetools inspect --format '{{json .Image}}' "$IMAGE@$version_digest")
-            version_revision=$(jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' <<<"$version_image")
-            [[ "$version_revision" == "$GITHUB_SHA" ]] || {
-              echo "Version tag belongs to a different companion revision; re-run the original Actions run." >&2
-              exit 1
-            }
-          else
-            status=$?
-            [[ "$status" == 1 ]] || exit "$status"
-          fi
-          new_image=false
-          if lookup "$immutable"; then
-            digest=$(read_digest "$immutable")
-            # Our signature records that a previous run checked the full config digest before signing.
-            cosign verify --key cosign.pub "$IMAGE@$digest" >/dev/null || {
-              echo "Immutable image is unsigned or has an invalid signature; see CONTRIBUTING.md for manual recovery." >&2
-              exit 1
-            }
-          else
-            status=$?
-            [[ "$status" == 1 ]] || exit "$status"
-            docker buildx build --load --provenance=false --platform linux/amd64 \
-              --build-context "peppy=$GITHUB_WORKSPACE/peppy" \
-              --build-arg "PEPPY_CONNECTOR_IMAGE=$PEPPY_CONNECTOR_IMAGE" \
-              --build-arg "COMPANION_REVISION=$GITHUB_SHA" \
-              --build-arg "PEPPY_REVISION=$PEPPY_REF" \
-              --label "org.opencontainers.image.source=https://github.com/mattv8/peppy-plugins" \
-              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-              --label "org.opencontainers.image.licenses=$licenses" \
-              --label "org.opencontainers.image.description=$description" \
-              --label "org.opencontainers.image.url=$release_url" \
-              --label "org.opencontainers.image.version=$VERSION" \
-              --label "org.opencontainers.image.base.name=$PEPPY_CONNECTOR_IMAGE" \
-              --label "dev.peppy.source-revision=$PEPPY_REF" \
-              -f plugins/whatsapp/connector/Dockerfile -t "$immutable" .
-            validated_id=$(docker image inspect --format '{{.Id}}' "$immutable")
-            docker run --pull never --platform linux/amd64 --rm --entrypoint cat "$immutable" \
-              /usr/share/doc/peppy-connector-whatsapp/debian-source-packages.txt > "$RUNNER_TEMP/local-debian-source-packages.txt"
-            if ! cmp -s "$RUNNER_TEMP/debian-source-packages.txt" "$RUNNER_TEMP/local-debian-source-packages.txt"; then
-              echo "Local image Debian source list differs from the pinned base; refusing to push." >&2
-              exit 1
-            fi
-            [[ "$(docker image inspect --format '{{.Id}}' "$immutable")" == "$validated_id" ]] || {
-              echo "Local image changed after validation; refusing to push." >&2
-              exit 1
-            }
-            docker push "$immutable" | tee "$RUNNER_TEMP/push-output.txt"
-            digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/push-output.txt")
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Push did not return one valid digest; manual recovery may be needed." >&2; exit 1; }
-            [[ "$(read_digest "$immutable")" == "$digest" ]] || {
-              echo "Published immutable tag does not resolve to the pushed digest; manual recovery required." >&2
-              exit 1
-            }
-            new_image=true
-          fi
-          registry_config=$(docker buildx imagetools inspect --format '{{json .Image}}' "$IMAGE@$digest" |
-            jq -ce '
-              if has("config") then .
-              else [to_entries[] | select(.key == "linux/amd64" or (.key | startswith("linux/amd64/"))) | .value] |
-                if length == 1 then .[0] else empty end
-              end | select(.config | type == "object")') || {
-            echo "Cannot inspect published image; manual recovery may be required." >&2
-            exit 1
-          }
-          if ! jq -e --argjson base "$base" --arg revision "$GITHUB_SHA" --arg version "$VERSION" \
-            --arg base_image "$PEPPY_CONNECTOR_IMAGE" --arg peppy "$PEPPY_REF" \
-            --arg licenses "$licenses" --arg description "$description" --arg url "$release_url" '
-              .config as $image | $base.config as $base_config |
-              ($image | {User, Entrypoint, Cmd, Env, WorkingDir}) ==
-                ($base_config | {User, Entrypoint, Cmd, Env, WorkingDir}) and
-              $image.Labels == (($base_config.Labels // {}) + {
-                "org.opencontainers.image.source": "https://github.com/mattv8/peppy-plugins",
-                "org.opencontainers.image.revision": $revision,
-                "org.opencontainers.image.licenses": $licenses,
-                "org.opencontainers.image.description": $description,
-                "org.opencontainers.image.url": $url,
-                "org.opencontainers.image.version": $version,
-                "org.opencontainers.image.base.name": $base_image,
-                "dev.peppy.source-revision": $peppy
-              })' <<<"$registry_config" >/dev/null; then
-            echo "Published image runtime config or labels differ; manual recovery required." >&2
-            exit 1
-          fi
-          if [[ "$new_image" == true ]]; then
-            local_manifest=$(docker save "$validated_id" | tar -xOf - manifest.json) || {
-              echo "Cannot read the validated local image manifest; manual recovery required." >&2
-              exit 1
-            }
-            local_config=$(jq -er '
-              if type == "array" and length == 1 then .[0].Config else empty end |
-              select(type == "string" and test("^(blobs/sha256/[0-9a-f]{64}|[0-9a-f]{64}\\.json)$")) |
-              capture("(?<hex>[0-9a-f]{64})") | .hex' <<<"$local_manifest") || {
-              echo "Invalid validated local image config digest; manual recovery required." >&2
-              exit 1
-            }
-            registry_manifest=$(docker buildx imagetools inspect --raw "$IMAGE@$digest") || {
-              echo "Cannot read the published image manifest; manual recovery required." >&2
-              exit 1
-            }
-            if jq -e 'has("manifests")' <<<"$registry_manifest" >/dev/null; then
-              # The signature covers the whole index, so it may hold nothing but the validated linux/amd64 manifest.
-              child=$(jq -er '
-                .manifests | if type == "array" and length == 1 then .[0] else empty end |
-                select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest |
-                select(type == "string" and test("^sha256:[0-9a-f]{64}$"))' <<<"$registry_manifest") || {
-                echo "Published index must contain only one linux/amd64 manifest; manual recovery required." >&2
-                exit 1
-              }
-              registry_manifest=$(docker buildx imagetools inspect --raw "$IMAGE@$child") || {
-                echo "Cannot read the published linux/amd64 manifest; manual recovery required." >&2
-                exit 1
-              }
-            fi
-            registry_config_digest=$(jq -er '
-              .config.digest | select(type == "string" and test("^sha256:[0-9a-f]{64}$"))' <<<"$registry_manifest") || {
-              echo "Invalid published image config digest; manual recovery required." >&2
-              exit 1
-            }
-            [[ "sha256:$local_config" == "$registry_config_digest" ]] || {
-              echo "Published image config differs from the validated local image; manual recovery required." >&2
-              exit 1
-            }
-            local_layers=$(docker image inspect "$validated_id" | jq -ec '.[0].RootFS.Layers | select(type == "array" and length > 0)')
-            remote_layers=$(jq -ec '.rootfs.diff_ids | select(type == "array" and length > 0)' <<<"$registry_config")
-            [[ "$local_layers" == "$remote_layers" ]] || {
-              echo "Published image layers differ from the validated local image; manual recovery required." >&2
-              exit 1
-            }
-          fi
-          sed -e "s|@COMPANION_REVISION@|$GITHUB_SHA|g" \
-              -e "s|@PEPPY_REVISION@|$PEPPY_REF|g" plugins/whatsapp/connector/SOURCE.md.in > "$RUNNER_TEMP/expected-source.txt"
-          mkdir -p "$DOCKER_CONFIG/remote-output"
-          if ! docker buildx build --platform linux/amd64 --build-arg "IMAGE_REF=$IMAGE@$digest" \
-            --output "type=local,dest=$DOCKER_CONFIG/remote-output" -f - . <<'EOF'
-          ARG IMAGE_REF
-          FROM ${IMAGE_REF} AS img
-          FROM scratch
-          COPY --from=img /usr/share/doc/peppy-connector-whatsapp /doc
-          EOF
-          then
-            echo "Cannot extract published image documentation; manual recovery required." >&2
-            exit 1
-          fi
-          doc="$DOCKER_CONFIG/remote-output/doc"
-          if ! cmp -s "$RUNNER_TEMP/debian-source-packages.txt" "$doc/debian-source-packages.txt" ||
-             ! cmp -s "$RUNNER_TEMP/expected-source.txt" "$doc/SOURCE" ||
-             [[ ! -d "$doc/licenses" ]] || [[ -z "$(find "$doc/licenses" -type f -print -quit)" ]]; then
-            echo "Published image content or runtime config failed validation; manual recovery required." >&2
-            exit 1
-          fi
-          if [[ "$new_image" == true ]]; then
-            signed=false
-            for delay in 10 20 40 80 0; do
-              if cosign sign --timeout 2m --yes --key env://COSIGN_PRIVATE_KEY "$IMAGE@$digest"; then
-                signed=true
-                break
-              fi
-              [[ "$delay" == 0 ]] || sleep "$delay"
-            done
-            [[ "$signed" == true ]] || { echo "Signing failed; see CONTRIBUTING.md for manual recovery." >&2; exit 1; }
-            cosign verify --key cosign.pub "$IMAGE@$digest" >/dev/null
-          fi
-          if lookup "$IMAGE:$VERSION"; then
-            [[ "$(read_digest "$IMAGE:$VERSION")" == "$digest" ]] || { echo "Version tag already points elsewhere" >&2; exit 1; }
-          else
-            status=$?
-            [[ "$status" == 1 ]] || exit "$status"
-            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$VERSION" "$IMAGE@$digest"
-            [[ "$(read_digest "$IMAGE:$VERSION")" == "$digest" ]]
-          fi
-          {
-            echo "digest=$digest"
-            echo "base=$PEPPY_CONNECTOR_IMAGE"
-            echo "peppy_ref=$PEPPY_REF"
-            echo "companion_ref=$GITHUB_SHA"
-          } >> "$GITHUB_OUTPUT"
+          test -n "$EXPECTED_ZIP_SHA256"
+          echo "$EXPECTED_ZIP_SHA256  whatsapp.zip" | sha256sum -c -
+          sha256sum -c whatsapp.zip.sha256
+          sha256sum -c whatsapp-connector-source.tar.gz.sha256
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: v3.1.4
+      - name: Sign package
+        working-directory: companion
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          COSIGN_TLOG_UPLOAD: 'false'
+        run: |
+          set -euo pipefail
+          test -s cosign.pub
+          test -n "$COSIGN_PRIVATE_KEY"
+          test -n "$COSIGN_PASSWORD"
+          cosign public-key --key env://COSIGN_PRIVATE_KEY > "$RUNNER_TEMP/derived.pem"
+          openssl pkey -pubin -in "$RUNNER_TEMP/derived.pem" -outform DER > "$RUNNER_TEMP/derived.der"
+          openssl pkey -pubin -in cosign.pub -outform DER > "$RUNNER_TEMP/expected.der"
+          cmp "$RUNNER_TEMP/derived.der" "$RUNNER_TEMP/expected.der"
+          cosign sign-blob --yes --key env://COSIGN_PRIVATE_KEY --new-bundle-format=false \
+            --use-signing-config=false --output-signature artifacts/whatsapp/whatsapp.zip.sig artifacts/whatsapp/whatsapp.zip
+      - name: Verify signature with cosign and Peppy
+        working-directory: companion
+        env:
+          PEPPY_SRC: ${{ github.workspace }}/peppy
+        run: |
+          set -euo pipefail
+          cosign verify-blob --key cosign.pub --signature artifacts/whatsapp/whatsapp.zip.sig \
+            --insecure-ignore-tlog=true artifacts/whatsapp/whatsapp.zip
+          docker run --rm -v "$PWD:/c" -v "$PEPPY_SRC:/p" \
+            -e PEPPY_PLUGIN_PACKAGE=/c/artifacts/whatsapp/whatsapp.zip \
+            -e PEPPY_PLUGIN_VERSION="$VERSION" \
+            -e PEPPY_PLUGIN_SIGNATURE=/c/artifacts/whatsapp/whatsapp.zip.sig \
+            -e PEPPY_PLUGIN_PUBLIC_KEY=/c/cosign.pub -w /c/plugins/whatsapp/connector \
+            golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 \
+            sh -ec 'printf "go 1.26.0\n\nuse (\n\t/c/plugins/whatsapp/connector\n\t/p/services/connector/bridge\n)\n" > /tmp/go.work; export GOWORK=/tmp/go.work; sh prepare-whatsmeow.sh; go test -count=1 ./packagecheck/...'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: whatsapp-debian-sources
-          path: ${{ runner.temp }}/debian-source-packages.txt
+          name: whatsapp-signature
+          path: companion/artifacts/whatsapp/whatsapp.zip.sig
           if-no-files-found: error
+          overwrite: true
   release:
-    if: github.ref == 'refs/heads/main'
-    needs: [package, image]
+    needs: [build, sign]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -447,89 +265,49 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: whatsapp-plugin
+          name: whatsapp-package
           path: artifacts/whatsapp
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: whatsapp-debian-sources
+          name: whatsapp-signature
           path: artifacts/whatsapp
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: whatsapp-connector-source
-          path: artifacts/whatsapp
-      - name: Verify package and publish release
+      - name: Publish package release
         env:
           GH_TOKEN: ${{ github.token }}
-          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
-          BASE_IMAGE: ${{ needs.image.outputs.base }}
-          PEPPY_REVISION: ${{ needs.image.outputs.peppy_ref }}
-          COMPANION_REVISION: ${{ needs.image.outputs.companion_ref }}
+          EXPECTED_ZIP_SHA256: ${{ needs.build.outputs.zip_sha256 }}
         shell: bash
         run: |
           set -euo pipefail
-          (cd artifacts/whatsapp && sha256sum -c whatsapp.zip.sha256)
-          (cd artifacts/whatsapp && test -s whatsapp-connector-source.tar.gz && sha256sum -c whatsapp-connector-source.tar.gz.sha256)
-          test -s artifacts/whatsapp/whatsapp-source-tools.txt
-          zip_sha=$(cut -d ' ' -f 1 artifacts/whatsapp/whatsapp.zip.sha256)
-          source_sha=$(cut -d ' ' -f 1 artifacts/whatsapp/whatsapp-connector-source.tar.gz.sha256)
+          cd artifacts/whatsapp
+          test -n "$EXPECTED_ZIP_SHA256"
+          echo "$EXPECTED_ZIP_SHA256  whatsapp.zip" | sha256sum -c -
+          sha256sum -c whatsapp.zip.sha256
+          sha256sum -c whatsapp-connector-source.tar.gz.sha256
+          test -s whatsapp.zip.sig
+          base64 -d < whatsapp.zip.sig > "$RUNNER_TEMP/whatsapp.zip.sig.der"
+          openssl dgst -sha256 -verify "$GITHUB_WORKSPACE/cosign.pub" -signature "$RUNNER_TEMP/whatsapp.zip.sig.der" whatsapp.zip
           tag="whatsapp-v$VERSION"
           error=$(mktemp)
           trap 'rm -f "$error"' EXIT
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" >/dev/null 2>"$error"; then
-            echo "Release already exists; if draft, follow CONTRIBUTING.md recovery." >&2
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>"$error"; then
+            echo "Tag $tag already exists; refusing to release." >&2
             exit 1
           elif ! grep -q 'HTTP 404' "$error"; then
             cat "$error" >&2
             exit 1
           fi
-          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            | jq -se --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] | length == 0' >/dev/null; then
-            echo "Release or draft exists, or release listing failed; see CONTRIBUTING.md recovery." >&2
-            exit 1
-          fi
-          if ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" 2>"$error"); then
-            type=$(jq -r .object.type <<<"$ref")
-            sha=$(jq -r .object.sha <<<"$ref")
-            while [[ "$type" == tag ]]; do
-              object=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha")
-              type=$(jq -r .object.type <<<"$object")
-              sha=$(jq -r .object.sha <<<"$object")
-            done
-            [[ "$type" == commit && "$sha" == "$GITHUB_SHA" ]] || { echo "Tag points to a different commit" >&2; exit 1; }
-          else
-            grep -q 'HTTP 404' "$error" || { cat "$error" >&2; exit 1; }
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
-          fi
-          cat > release-notes.md <<EOF
-          WhatsApp connector image: \`$IMAGE@$IMAGE_DIGEST\`
-          Peppy connector base image: \`$BASE_IMAGE\`
-          Peppy revision: \`$PEPPY_REVISION\`
-          Companion revision: \`$COMPANION_REVISION\`
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
+          zip_sha=$(cut -d ' ' -f 1 whatsapp.zip.sha256)
+          source_sha=$(cut -d ' ' -f 1 whatsapp-connector-source.tar.gz.sha256)
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          Minimum Peppy version (informational, not enforced): $MIN_PEPPY_VERSION
+          Peppy revision: $PEPPY_REF
+          Companion revision: $GITHUB_SHA
+          ZIP SHA-256: $zip_sha
+          Source archive SHA-256: $source_sha
 
-          Pin the connector with \`PEPPY_CONNECTOR_IMAGE=$IMAGE@$IMAGE_DIGEST\`.
-          Verify the image with \`cosign verify --key https://raw.githubusercontent.com/mattv8/peppy-plugins/$COMPANION_REVISION/cosign.pub $IMAGE@$IMAGE_DIGEST\`.
+          The Chats from WhatsApp desktop plugin is Apache-2.0. The connector's source is GPL-3.0-or-later; the linked program is GPL-3.0. Licence and corresponding-source details are in the package's server/SOURCE.
 
-          **Before you link an account:** the connector is an unofficial WhatsApp client that WhatsApp has not approved. WhatsApp says that linking an account to an unofficial app violates its Terms of Service, and it may restrict or ban the account. You use it at your own risk. Read the [terms of use](https://github.com/mattv8/peppy-plugins/blob/$COMPANION_REVISION/plugins/whatsapp/TERMS.md).
-
+          For three years from this release, we will also send the source of any GPL or LGPL component of this package on request to support@peppy.pro.
           EOF
-          {
-            sed -e "s|@COMPANION_REVISION@|$COMPANION_REVISION|g" \
-                -e "s|@PEPPY_REVISION@|$PEPPY_REVISION|g" plugins/whatsapp/connector/SOURCE.md.in
-            cat <<EOF
-
-          Source archive SHA-256: \`$source_sha\`
-
-          Source archive tool versions:
-          EOF
-            printf '\n```\n'
-            cat artifacts/whatsapp/whatsapp-source-tools.txt
-            printf '```\n'
-            cat <<EOF
-
-          This project is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp is a trademark of Meta Platforms, Inc. or its affiliates.
-
-          Plugin packages are unsigned; Peppy asks for approval before a plugin runs.
-          ZIP SHA-256: \`$zip_sha\`
-          EOF
-          } >> release-notes.md
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --target "$GITHUB_SHA" --title "Connector for WhatsApp $VERSION" --notes-file release-notes.md artifacts/whatsapp/whatsapp.zip artifacts/whatsapp/debian-source-packages.txt artifacts/whatsapp/whatsapp-connector-source.tar.gz
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --target "$GITHUB_SHA" --title "Connector for WhatsApp $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" whatsapp.zip whatsapp.zip.sha256 whatsapp.zip.sig whatsapp-connector-source.tar.gz
