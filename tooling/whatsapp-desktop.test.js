@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,6 +8,11 @@ import { createHarness, HostCallError } from '@peppy/plugin-sdk/harness';
 const dir = fileURLToPath(new URL('../plugins/whatsapp/desktop/', import.meta.url));
 const manifest = JSON.parse(readFileSync(`${dir}peppy-plugin.json`, 'utf8'));
 const source = readFileSync(`${dir}main.js`, 'utf8');
+
+test('uses the descriptive plugin name and network view title', () => {
+  assert.equal(manifest.name, 'Chats from WhatsApp');
+  assert.equal(manifest.contributes.views[0].title, 'WhatsApp');
+});
 
 test('limits the chat info tab to WhatsApp conversations', () => {
   const [tab] = manifest.contributes.conversationTabs.filter((entry) => entry.id === 'chat-info');

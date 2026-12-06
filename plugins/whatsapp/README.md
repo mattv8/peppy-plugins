@@ -1,6 +1,6 @@
-# WhatsApp plugin
+# Chats from WhatsApp
 
-This project is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp and the WhatsApp logo are trademarks of Meta Platforms, Inc. or its affiliates.
+This project is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp is a trademark of Meta Platforms, Inc. or its affiliates.
 
 The connector is an unofficial WhatsApp client that WhatsApp has not approved. WhatsApp says that linking an account to an unofficial app violates its Terms of Service, and it may restrict or ban the account. Read the [terms of use](TERMS.md) before you link an account.
 

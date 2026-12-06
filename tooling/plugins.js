@@ -1,7 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-export const plugins = [{ id: 'whatsapp', name: 'WhatsApp', source: 'plugins/whatsapp/desktop' }];
+export const plugins = [{ id: 'whatsapp', name: 'Chats from WhatsApp', source: 'plugins/whatsapp/desktop' }];
 
 export function pluginById(id) {
   const plugin = plugins.find((entry) => entry.id === id);

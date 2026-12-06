@@ -6,7 +6,7 @@ Plugins and network connectors for [Peppy](https://github.com/mattv8/peppy). A d
 
 | Plugin | What it adds | Needs |
 | --- | --- | --- |
-| [WhatsApp](plugins/whatsapp/README.md) | A WhatsApp view and Chat info tab | Peppy desktop and a self-hosted server with the WhatsApp connector |
+| [Chats from WhatsApp](plugins/whatsapp/README.md) | A WhatsApp view and Chat info tab | Peppy desktop and a self-hosted server with the WhatsApp connector |
 
 Each plugin has its own licence and [terms of use](plugins/whatsapp/TERMS.md), separate from Peppy's Terms of Use.
 
@@ -21,7 +21,7 @@ When available, download `whatsapp.zip` from the latest `whatsapp-v*` [release](
 
 Packages are unsigned. Peppy asks for approval before a new plugin runs, and again when an update adds permissions or origins. Plugins run on this computer only; they are not available in the browser or the Mac App Store build.
 
-<img src=".github/screenshots/plugins-settings.png" width="740" alt="Plugin settings showing WhatsApp enabled alongside other plugins, with Add plugin and Details buttons">
+<img src=".github/screenshots/plugins-settings.png" width="740" alt="Plugin settings showing Chats from WhatsApp enabled alongside other plugins, with Add plugin and Details buttons">
 
 ## Add the connector to your server
 
@@ -81,7 +81,7 @@ See [Peppy's connector operations guide](https://github.com/mattv8/peppy/blob/pr
 
 ## WhatsApp
 
-This project is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp and the WhatsApp logo are trademarks of Meta Platforms, Inc. or its affiliates.
+This project is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp is a trademark of Meta Platforms, Inc. or its affiliates.
 
 The connector is an unofficial WhatsApp client that WhatsApp has not approved. WhatsApp says that linking an account to an unofficial app violates its Terms of Service, and it may restrict or ban the account. Read the [terms of use](plugins/whatsapp/TERMS.md) before you link an account.
 
@@ -101,7 +101,7 @@ WhatsApp chats appear beside texts in the inbox. Network chats are read-only in 
 
 The desktop plugin adds a **WhatsApp** view listing conversations and unread counts. Select one to open it. Its **Chat info** tab appears only on WhatsApp conversations and shows the network, whether the chat is a group, participants in the latest page and that page's message count.
 
-<img src=".github/screenshots/whatsapp-view.png" width="740" alt="WhatsApp plugin view listing Ana Ruiz, Weekend plans and Bakery orders">
+<img src=".github/screenshots/whatsapp-view.png" width="740" alt="Chats from WhatsApp plugin view listing Ana Ruiz, Weekend plans and Bakery orders">
 
 <img src=".github/screenshots/chat-info.png" width="740" alt="Chat info for the Weekend plans WhatsApp group showing participants and the latest page's message count">
 

@@ -1,6 +1,6 @@
-# WhatsApp desktop plugin
+# Chats from WhatsApp
 
-Adds WhatsApp to Peppy's desktop app:
+Adds a WhatsApp view and a Chat info tab to Peppy's desktop app:
 
 - **WhatsApp** view: your WhatsApp conversations with unread counts. Click one to open it.
 - **Chat info** tab: appears only on WhatsApp conversations. It shows the network, whether it is a group, the participants in the latest page of messages, and how many messages that page holds.
@@ -21,6 +21,12 @@ WhatsApp needs a connector on a self-hosted server; the hosted service does not 
 WhatsApp chats appear beside texts in the inbox. Network chats are read-only in the browser and absent from phone apps. Plugins cannot send messages, reactions or read receipts.
 
 To sign out, use **Settings → Connected apps**. Turning off connected apps revokes the connector and signs out its accounts. To remove this plugin, choose **Details → Remove** in **Settings → Plugins**.
+
+## WhatsApp
+
+The connector is an unofficial WhatsApp client that WhatsApp has not approved. WhatsApp says that linking an account to an unofficial app violates its Terms of Service, and it may restrict or ban the account. Read the [terms of use](https://github.com/mattv8/peppy-plugins/blob/main/plugins/whatsapp/TERMS.md) before you link an account.
+
+This plugin is not affiliated with, sponsored by or endorsed by WhatsApp or Meta. WhatsApp is a trademark of Meta Platforms, Inc. or its affiliates.
 
 ## Licence
 

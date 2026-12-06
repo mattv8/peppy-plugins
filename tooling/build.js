@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { pluginFromArguments, preparedSource } from './plugins.js';
 import { validateTree } from './validate.js';
 
