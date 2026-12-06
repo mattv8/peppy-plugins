@@ -4,6 +4,10 @@ Go module `github.com/mattv8/peppy-plugins/plugins/whatsapp/connector`, licensed
 because it links whatsmeow (MPL-2.0) and libsignal (GPL-3.0). Peppy's Apache bridge imports none of
 it.
 
+## Install
+
+Operators install the package from the root README: [Add the connector to your server](../../../README.md#add-the-connector-to-your-server). The package's `server/` folder holds the program, its licence files and notices. Build steps and the package flow are in [CONTRIBUTING](../../../CONTRIBUTING.md#build-the-whatsapp-package).
+
 ## Build against a Peppy checkout
 
 ```sh

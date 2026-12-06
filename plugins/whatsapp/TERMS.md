@@ -10,7 +10,7 @@ These terms cover the Chats from WhatsApp desktop plugin and the WhatsApp connec
 ## Licenses
 
 - Chats from WhatsApp desktop plugin: [full Apache-2.0 text](desktop/LICENSE).
-- WhatsApp connector: [full GPL-3.0 text](connector/LICENSE), and [third-party notices](THIRD_PARTY_NOTICES.md) for the modules it links. The connector's source is GPL-3.0-or-later. The published image's bridge binary links `go.mau.fi/libsignal` (GPL-3.0), so that binary is provided under GPL version 3. Each release's notes say where to get the corresponding source.
+- WhatsApp connector: [full GPL-3.0 text](connector/LICENSE), and [third-party notices](THIRD_PARTY_NOTICES.md) for the modules it links. The connector's source is GPL-3.0-or-later. The server package's program links `go.mau.fi/libsignal` (GPL-3.0), so that program is provided under GPL version 3. Each release's notes say where to get the corresponding source.
 - Summary of both: [LICENSE](LICENSE).
 
 The licenses set your rights to the software. These terms do not add to or reduce them. As both licenses state, the software comes with no warranty.
