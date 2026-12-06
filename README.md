@@ -14,7 +14,7 @@ Each plugin has its own licence and [terms of use](plugins/whatsapp/TERMS.md), s
 
 ### Install the plugin from the release ZIP
 
-When available, download `whatsapp.zip` from the latest `whatsapp-v*` [release](https://github.com/mattv8/peppy-plugins/releases). Alternatively, build the plugin from source as described in [CONTRIBUTING](CONTRIBUTING.md).
+Download `whatsapp.zip` from the latest `whatsapp-v*` [release](https://github.com/mattv8/peppy-plugins/releases). Alternatively, build the plugin from source as described in [CONTRIBUTING](CONTRIBUTING.md).
 
 1. In Peppy desktop, open **Settings → Plugins → Add plugin** and choose a folder or ZIP.
 2. Review the requested permissions and network addresses before allowing the plugin. A plugin with read access and network addresses can send what it reads to those addresses.
@@ -29,13 +29,13 @@ The hosted service does not support connectors in this release.
 
 ### Use the published image
 
-For an amd64 server, when a release is available, take the WhatsApp image digest from the latest `whatsapp-v*` [release notes](https://github.com/mattv8/peppy-plugins/releases) and set:
+For an amd64 server, pin the WhatsApp image by digest. For 0.1.0, set:
 
 ```sh
-export PEPPY_CONNECTOR_IMAGE='hub.docker.visnovsky.us/library/peppy-connector-whatsapp@sha256:<digest-from-release-notes>'
+export PEPPY_CONNECTOR_IMAGE='hub.docker.visnovsky.us/library/peppy-connector-whatsapp@sha256:9b094d98831d0bdf8cc2047e0cc4f83da5a57ff8fd0ddb7afe20f29ea710992e'
 ```
 
-Replace the placeholder with the release digest.
+For a later version, take the digest from that `whatsapp-v*` [release's notes](https://github.com/mattv8/peppy-plugins/releases).
 
 Verify the image signature before deployment, using the published key or `cosign.pub` from this repository:
 

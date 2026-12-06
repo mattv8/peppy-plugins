@@ -10,7 +10,7 @@ The experimental WhatsApp connector brings chats into Peppy's inbox from a self-
 
 ### Use the published image
 
-For amd64, when a release is available, take the digest from the latest `whatsapp-v*` [release notes](https://github.com/mattv8/peppy-plugins/releases) and set `PEPPY_CONNECTOR_IMAGE=hub.docker.visnovsky.us/library/peppy-connector-whatsapp@sha256:<digest-from-release-notes>`, replacing the placeholder with that digest. For ARM or an alternative, build from source. Follow [server setup](../../README.md#add-the-connector-to-your-server) to add Peppy's Compose overlay.
+For amd64, pin the image by digest. For 0.1.0, set `PEPPY_CONNECTOR_IMAGE=hub.docker.visnovsky.us/library/peppy-connector-whatsapp@sha256:9b094d98831d0bdf8cc2047e0cc4f83da5a57ff8fd0ddb7afe20f29ea710992e`; for a later version, take the digest from that `whatsapp-v*` [release's notes](https://github.com/mattv8/peppy-plugins/releases). For ARM or an alternative, build from source. Follow [server setup](../../README.md#add-the-connector-to-your-server) to add Peppy's Compose overlay.
 
 Verify the pinned image with `cosign verify --key https://raw.githubusercontent.com/mattv8/peppy-plugins/main/cosign.pub "$PEPPY_CONNECTOR_IMAGE"` (or use the repository's `cosign.pub`).
 
@@ -18,7 +18,7 @@ The release notes say which licences apply to the image and where to get the sou
 
 ### Install the plugin from the release ZIP
 
-When available, download `whatsapp.zip` from the latest `whatsapp-v*` release. Alternatively, [build the plugin from source](../../CONTRIBUTING.md#check-a-change).
+Download `whatsapp.zip` from the latest `whatsapp-v*` [release](https://github.com/mattv8/peppy-plugins/releases). Alternatively, [build the plugin from source](../../CONTRIBUTING.md#check-a-change).
 
 In Peppy desktop, open **Settings → Plugins → Add plugin** and select the plugin folder or ZIP. Review its permissions before allowing it. Packages are unsigned; plugins are unavailable in the browser and the Mac App Store build.
 
