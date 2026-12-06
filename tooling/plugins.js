@@ -2,7 +2,15 @@
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-export const plugins = [{ id: 'whatsapp', name: 'Chats from WhatsApp', source: 'plugins/whatsapp/desktop' }];
+// `network` names the server program a combined package carries (`--server`). Plugins without it reject `--server`.
+export const plugins = [
+  {
+    id: 'whatsapp',
+    name: 'Chats from WhatsApp',
+    source: 'plugins/whatsapp/desktop',
+    network: { id: 'whatsapp', program: 'peppy-network-whatsapp' },
+  },
+];
 
 export function pluginById(id) {
   const plugin = plugins.find((entry) => entry.id === id);
