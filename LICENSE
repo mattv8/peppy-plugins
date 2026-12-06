@@ -1,7 +1,9 @@
-PLACEHOLDER: this repository does not yet state a root licence.
+This repository has no single licence. Each part carries its own:
 
-Each component carries its own licence:
-- plugins/whatsapp/desktop: Apache-2.0
-- plugins/whatsapp/connector: GPL-3.0-or-later
+- plugins/whatsapp/desktop: Apache-2.0. Full text: plugins/whatsapp/desktop/LICENSE.
+- plugins/whatsapp/connector: GPL-3.0-or-later. Full text: plugins/whatsapp/connector/LICENSE.
+- Everything else (tooling, workflows and documentation): Apache-2.0, except a file that carries
+  its own SPDX-License-Identifier line, which governs that file.
 
-The full Apache-2.0 and GPL-3.0 texts arrive with each component.
+Third-party names and logos, including the WhatsApp name and logo, are not licensed under any of
+the above. They belong to their owners.

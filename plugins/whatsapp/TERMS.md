@@ -1,16 +1,16 @@
-# Terms of use for the Peppy WhatsApp plugin and connector
+# Terms of use for Chats from WhatsApp and the WhatsApp connector
 
-These terms cover the WhatsApp desktop plugin and the WhatsApp connector in this folder. By installing or using them, you agree to these terms. They are separate from Peppy's Terms of Use. They do not limit the licenses that come with the software.
+These terms cover the Chats from WhatsApp desktop plugin and the WhatsApp connector in this folder. By installing or using them, you agree to these terms. They are separate from Peppy's Terms of Use. They do not limit the licenses that come with the software.
 
 ## What it is
 
-- **Desktop plugin** (`desktop/`), Apache-2.0. It runs inside Peppy desktop. It reads the conversation list and the conversation you have open, on your computer. It asks for no network origins, so it does not connect to any internet address, and it stores nothing.
-- **Connector** (`connector/`), GPL-3.0-or-later. It runs on a Peppy server that you or your server operator control. It links a WhatsApp account as a companion device, receives messages, and keeps the account's session in its bridge store on that server. It sends no chat messages on its own: a chat message goes out only when you send it from Peppy. Like any linked device, it exchanges protocol traffic with WhatsApp, such as delivery acknowledgements. The plugin itself cannot send messages, reactions or read receipts.
+- **Chats from WhatsApp desktop plugin** (`desktop/`), Apache-2.0. It runs inside Peppy desktop. It reads the conversation list and the conversation you have open, on your computer. It asks for no network origins, so it does not connect to any internet address, and it stores nothing.
+- **WhatsApp connector** (`connector/`), GPL-3.0-or-later. It runs on a Peppy server that you or your server operator control. It links a WhatsApp account as a companion device, receives messages, and keeps the account's session in its bridge store on that server. It sends no chat messages on its own: a chat message goes out only when you send it from Peppy. Like any linked device, it exchanges protocol traffic with WhatsApp, such as delivery acknowledgements. When you link with a phone number, the connector identifies itself to WhatsApp as "Chrome (Linux)", because WhatsApp accepts only browser names there; your phone may list it under that name. The plugin itself cannot send messages, reactions or read receipts.
 
 ## Licenses
 
-- Desktop plugin: [full Apache-2.0 text](desktop/LICENSE).
-- Connector: [full GPL-3.0 text](connector/LICENSE), and [third-party notices](THIRD_PARTY_NOTICES.md) for the modules it links. The connector's source is GPL-3.0-or-later. The published image's bridge binary links `go.mau.fi/libsignal` (GPL-3.0), so that binary is provided under GPL version 3. Each release's notes say where to get the corresponding source.
+- Chats from WhatsApp desktop plugin: [full Apache-2.0 text](desktop/LICENSE).
+- WhatsApp connector: [full GPL-3.0 text](connector/LICENSE), and [third-party notices](THIRD_PARTY_NOTICES.md) for the modules it links. The connector's source is GPL-3.0-or-later. The published image's bridge binary links `go.mau.fi/libsignal` (GPL-3.0), so that binary is provided under GPL version 3. Each release's notes say where to get the corresponding source.
 - Summary of both: [LICENSE](LICENSE).
 
 The licenses set your rights to the software. These terms do not add to or reduce them. As both licenses state, the software comes with no warranty.
