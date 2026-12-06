@@ -204,8 +204,17 @@ jobs:
           else
             echo "::notice::PEPPY_COSIGN_PUBLIC_KEY is not configured; base signature not verified."
           fi
-          docker run --platform linux/amd64 --rm -i --entrypoint /bin/sh "$PEPPY_CONNECTOR_IMAGE" \
-            < plugins/whatsapp/connector/debian-source-packages.sh > "$RUNNER_TEMP/debian-source-packages.txt"
+          mkdir -p "$DOCKER_CONFIG/base-output"
+          docker buildx build --platform linux/amd64 --build-arg "IMAGE_REF=$PEPPY_CONNECTOR_IMAGE" \
+            --output "type=local,dest=$DOCKER_CONFIG/base-output" -f - . <<'EOF'
+          ARG IMAGE_REF
+          FROM ${IMAGE_REF} AS base
+          COPY plugins/whatsapp/connector/debian-source-packages.sh /tmp/debian-source-packages.sh
+          RUN sh /tmp/debian-source-packages.sh > /tmp/debian-source-packages.txt
+          FROM scratch
+          COPY --from=base /tmp/debian-source-packages.txt /debian-source-packages.txt
+          EOF
+          cp "$DOCKER_CONFIG/base-output/debian-source-packages.txt" "$RUNNER_TEMP/debian-source-packages.txt"
           [[ -s "$RUNNER_TEMP/debian-source-packages.txt" ]] || { echo "Empty Debian source list" >&2; exit 1; }
           while read -r package version url; do
             endpoint="https://snapshot.debian.org/mr/package/${url#https://snapshot.debian.org/package/}srcfiles"
@@ -257,23 +266,9 @@ jobs:
           new_image=false
           if lookup "$immutable"; then
             digest=$(read_digest "$immutable")
+            # Our signature records that a previous run checked the full config digest before signing.
             cosign verify --key cosign.pub "$IMAGE@$digest" >/dev/null || {
               echo "Immutable image is unsigned or has an invalid signature; see CONTRIBUTING.md for manual recovery." >&2
-              exit 1
-            }
-            labels=$(docker buildx imagetools inspect --format '{{json .Image}}' "$IMAGE@$digest")
-            jq -e --arg revision "$GITHUB_SHA" --arg version "$VERSION" \
-              --arg base "$PEPPY_CONNECTOR_IMAGE" --arg peppy "$PEPPY_REF" \
-              --arg licenses "$licenses" --arg description "$description" --arg url "$release_url" \
-              '.config.Labels | .["org.opencontainers.image.source"] == "https://github.com/mattv8/peppy-plugins" and
-               .["org.opencontainers.image.revision"] == $revision and
-               .["org.opencontainers.image.licenses"] == $licenses and
-               .["org.opencontainers.image.description"] == $description and
-               .["org.opencontainers.image.url"] == $url and
-               .["org.opencontainers.image.version"] == $version and
-               .["org.opencontainers.image.base.name"] == $base and
-               .["dev.peppy.source-revision"] == $peppy' <<<"$labels" >/dev/null || {
-              echo "Immutable image labels do not match; manual recovery required." >&2
               exit 1
             }
           else
@@ -294,7 +289,7 @@ jobs:
               --label "dev.peppy.source-revision=$PEPPY_REF" \
               -f plugins/whatsapp/connector/Dockerfile -t "$immutable" .
             validated_id=$(docker image inspect --format '{{.Id}}' "$immutable")
-            docker run --platform linux/amd64 --rm --entrypoint cat "$immutable" \
+            docker run --pull never --platform linux/amd64 --rm --entrypoint cat "$immutable" \
               /usr/share/doc/peppy-connector-whatsapp/debian-source-packages.txt > "$RUNNER_TEMP/local-debian-source-packages.txt"
             if ! cmp -s "$RUNNER_TEMP/debian-source-packages.txt" "$RUNNER_TEMP/local-debian-source-packages.txt"; then
               echo "Local image Debian source list differs from the pinned base; refusing to push." >&2
@@ -313,31 +308,98 @@ jobs:
             }
             new_image=true
           fi
-          if ! docker pull --platform linux/amd64 "$IMAGE@$digest"; then
-            echo "Cannot pull published image; manual recovery may be required." >&2
+          registry_config=$(docker buildx imagetools inspect --format '{{json .Image}}' "$IMAGE@$digest" |
+            jq -ce '
+              if has("config") then .
+              else [to_entries[] | select(.key == "linux/amd64" or (.key | startswith("linux/amd64/"))) | .value] |
+                if length == 1 then .[0] else empty end
+              end | select(.config | type == "object")') || {
+            echo "Cannot inspect published image; manual recovery may be required." >&2
+            exit 1
+          }
+          if ! jq -e --argjson base "$base" --arg revision "$GITHUB_SHA" --arg version "$VERSION" \
+            --arg base_image "$PEPPY_CONNECTOR_IMAGE" --arg peppy "$PEPPY_REF" \
+            --arg licenses "$licenses" --arg description "$description" --arg url "$release_url" '
+              .config as $image | $base.config as $base_config |
+              ($image | {User, Entrypoint, Cmd, Env, WorkingDir}) ==
+                ($base_config | {User, Entrypoint, Cmd, Env, WorkingDir}) and
+              $image.Labels == (($base_config.Labels // {}) + {
+                "org.opencontainers.image.source": "https://github.com/mattv8/peppy-plugins",
+                "org.opencontainers.image.revision": $revision,
+                "org.opencontainers.image.licenses": $licenses,
+                "org.opencontainers.image.description": $description,
+                "org.opencontainers.image.url": $url,
+                "org.opencontainers.image.version": $version,
+                "org.opencontainers.image.base.name": $base_image,
+                "dev.peppy.source-revision": $peppy
+              })' <<<"$registry_config" >/dev/null; then
+            echo "Published image runtime config or labels differ; manual recovery required." >&2
             exit 1
           fi
-          if [[ "$new_image" == true ]] && [[ "$(docker image inspect --format '{{.Id}}' "$IMAGE@$digest")" != "$validated_id" ]]; then
-            echo "Published digest does not identify the locally validated image; manual recovery required." >&2
-            exit 1
+          if [[ "$new_image" == true ]]; then
+            local_manifest=$(docker save "$validated_id" | tar -xOf - manifest.json) || {
+              echo "Cannot read the validated local image manifest; manual recovery required." >&2
+              exit 1
+            }
+            local_config=$(jq -er '
+              if type == "array" and length == 1 then .[0].Config else empty end |
+              select(type == "string" and test("^(blobs/sha256/[0-9a-f]{64}|[0-9a-f]{64}\\.json)$")) |
+              capture("(?<hex>[0-9a-f]{64})") | .hex' <<<"$local_manifest") || {
+              echo "Invalid validated local image config digest; manual recovery required." >&2
+              exit 1
+            }
+            registry_manifest=$(docker buildx imagetools inspect --raw "$IMAGE@$digest") || {
+              echo "Cannot read the published image manifest; manual recovery required." >&2
+              exit 1
+            }
+            if jq -e 'has("manifests")' <<<"$registry_manifest" >/dev/null; then
+              # The signature covers the whole index, so it may hold nothing but the validated linux/amd64 manifest.
+              child=$(jq -er '
+                .manifests | if type == "array" and length == 1 then .[0] else empty end |
+                select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest |
+                select(type == "string" and test("^sha256:[0-9a-f]{64}$"))' <<<"$registry_manifest") || {
+                echo "Published index must contain only one linux/amd64 manifest; manual recovery required." >&2
+                exit 1
+              }
+              registry_manifest=$(docker buildx imagetools inspect --raw "$IMAGE@$child") || {
+                echo "Cannot read the published linux/amd64 manifest; manual recovery required." >&2
+                exit 1
+              }
+            fi
+            registry_config_digest=$(jq -er '
+              .config.digest | select(type == "string" and test("^sha256:[0-9a-f]{64}$"))' <<<"$registry_manifest") || {
+              echo "Invalid published image config digest; manual recovery required." >&2
+              exit 1
+            }
+            [[ "sha256:$local_config" == "$registry_config_digest" ]] || {
+              echo "Published image config differs from the validated local image; manual recovery required." >&2
+              exit 1
+            }
+            local_layers=$(docker image inspect "$validated_id" | jq -ec '.[0].RootFS.Layers | select(type == "array" and length > 0)')
+            remote_layers=$(jq -ec '.rootfs.diff_ids | select(type == "array" and length > 0)' <<<"$registry_config")
+            [[ "$local_layers" == "$remote_layers" ]] || {
+              echo "Published image layers differ from the validated local image; manual recovery required." >&2
+              exit 1
+            }
           fi
           sed -e "s|@COMPANION_REVISION@|$GITHUB_SHA|g" \
               -e "s|@PEPPY_REVISION@|$PEPPY_REF|g" plugins/whatsapp/connector/SOURCE.md.in > "$RUNNER_TEMP/expected-source.txt"
-          validate_image() {
-            local ref=$1
-            docker run --platform linux/amd64 --rm --entrypoint cat "$ref" \
-              /usr/share/doc/peppy-connector-whatsapp/debian-source-packages.txt > "$RUNNER_TEMP/built-debian-source-packages.txt" || return 1
-            cmp -s "$RUNNER_TEMP/debian-source-packages.txt" "$RUNNER_TEMP/built-debian-source-packages.txt" || return 1
-            docker run --platform linux/amd64 --rm --entrypoint cat "$ref" \
-              /usr/share/doc/peppy-connector-whatsapp/SOURCE > "$RUNNER_TEMP/built-source.txt" || return 1
-            cmp -s "$RUNNER_TEMP/expected-source.txt" "$RUNNER_TEMP/built-source.txt" || return 1
-            docker image inspect "$PEPPY_CONNECTOR_IMAGE" | jq -Sc '.[0].Config | {User,Entrypoint,Cmd,Env,WorkingDir}' > "$RUNNER_TEMP/base-config.json" || return 1
-            docker image inspect "$ref" | jq -Sc '.[0].Config | {User,Entrypoint,Cmd,Env,WorkingDir}' > "$RUNNER_TEMP/built-config.json" || return 1
-            cmp -s "$RUNNER_TEMP/base-config.json" "$RUNNER_TEMP/built-config.json" || return 1
-            docker run --platform linux/amd64 --rm --entrypoint /bin/sh "$ref" -c \
-              'test -d /usr/share/doc/peppy-connector-whatsapp/licenses && test -n "$(find /usr/share/doc/peppy-connector-whatsapp/licenses -type f -print -quit)"' || return 1
-          }
-          if ! validate_image "$IMAGE@$digest"; then
+          mkdir -p "$DOCKER_CONFIG/remote-output"
+          if ! docker buildx build --platform linux/amd64 --build-arg "IMAGE_REF=$IMAGE@$digest" \
+            --output "type=local,dest=$DOCKER_CONFIG/remote-output" -f - . <<'EOF'
+          ARG IMAGE_REF
+          FROM ${IMAGE_REF} AS img
+          FROM scratch
+          COPY --from=img /usr/share/doc/peppy-connector-whatsapp /doc
+          EOF
+          then
+            echo "Cannot extract published image documentation; manual recovery required." >&2
+            exit 1
+          fi
+          doc="$DOCKER_CONFIG/remote-output/doc"
+          if ! cmp -s "$RUNNER_TEMP/debian-source-packages.txt" "$doc/debian-source-packages.txt" ||
+             ! cmp -s "$RUNNER_TEMP/expected-source.txt" "$doc/SOURCE" ||
+             [[ ! -d "$doc/licenses" ]] || [[ -z "$(find "$doc/licenses" -type f -print -quit)" ]]; then
             echo "Published image content or runtime config failed validation; manual recovery required." >&2
             exit 1
           fi

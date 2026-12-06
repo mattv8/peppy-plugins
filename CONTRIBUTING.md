@@ -31,6 +31,7 @@ Prerequisites:
 - The companion signing public key is committed as `cosign.pub`.
 - Harbor enforces tag immutability for `peppy-connector-whatsapp` `sha-*` and version tags.
 - Harbor's `library` project must allow unsigned manifest reads: both `enable_content_trust` and `enable_content_trust_cosign` must be `"false"`. The workflow checks the API before publishing because it validates the pushed digest before signing it. If the API doesn't return HTTP 200 to the runner (for example, the outside proxy returns 401), set the `release` environment variable `HARBOR_UNSIGNED_READS_CONFIRMED` to `true` only after confirming both flags are `"false"` from a network that can reach Harbor's API. An accessible API reporting otherwise always blocks publishing. If the policy changes, the post-push read-back still fails safe, so nothing unsigned is promoted.
+- The workflow reads remote images with BuildKit instead of daemon pulls, because the outside proxy rejects the daemon's token POST with HTTP 403.
 - Peppy's signed connector base image has been published and its digest and production commit are known. Set the repository variable `PEPPY_COSIGN_PUBLIC_KEY` to verify its signature in the workflow.
 
 Dispatch **Release connector for WhatsApp** from `main` with:
