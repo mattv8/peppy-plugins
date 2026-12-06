@@ -161,6 +161,7 @@ jobs:
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
           PEPPY_COSIGN_PUBLIC_KEY: ${{ vars.PEPPY_COSIGN_PUBLIC_KEY }}
+          HARBOR_UNSIGNED_READS_CONFIRMED: ${{ vars.HARBOR_UNSIGNED_READS_CONFIRMED }}
         run: |
           set -euo pipefail
           export DOCKER_CONFIG
@@ -181,10 +182,18 @@ jobs:
             echo "Signing key cannot be decrypted or does not match cosign.pub; refusing to publish." >&2
             exit 1
           fi
-          if ! policy=$(curl --fail --silent --show-error --max-time 20 \
-            https://hub.docker.visnovsky.us/api/v2.0/projects/library) ||
-             ! jq -e '.metadata.enable_content_trust == "false" and .metadata.enable_content_trust_cosign == "false"' <<<"$policy" >/dev/null; then
-            echo "Cannot confirm Harbor allows unsigned manifest reads; refusing to publish." >&2
+          curl_ok=true
+          http_status=$(curl --silent --show-error --max-time 20 --output "$DOCKER_CONFIG/harbor-policy.json" \
+            --write-out '%{http_code}' https://hub.docker.visnovsky.us/api/v2.0/projects/library) || curl_ok=false
+          if [[ "$http_status" == 200 ]]; then
+            if [[ "$curl_ok" != true ]] || ! jq -e '.metadata.enable_content_trust == "false" and .metadata.enable_content_trust_cosign == "false"' "$DOCKER_CONFIG/harbor-policy.json" >/dev/null; then
+              echo "Harbor policy does not confirm unsigned manifest reads; refusing to publish." >&2
+              exit 1
+            fi
+          elif [[ "$HARBOR_UNSIGNED_READS_CONFIRMED" == true ]]; then
+            echo "::notice::Harbor API returned HTTP $http_status (curl ok: $curl_ok); using operator attestation for unsigned manifest reads."
+          else
+            echo "Harbor API unavailable. Verify the library policy from a network with API access, then set release environment variable HARBOR_UNSIGNED_READS_CONFIRMED=true; see CONTRIBUTING.md." >&2
             exit 1
           fi
           printf '%s' "$HARBOR_PASSWORD" | docker login hub.docker.visnovsky.us --username "$HARBOR_USERNAME" --password-stdin
