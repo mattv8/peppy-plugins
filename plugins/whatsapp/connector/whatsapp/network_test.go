@@ -3,6 +3,7 @@
 package whatsapp
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -15,6 +16,7 @@ import (
 	"github.com/mattv8/peppy/services/connector/bridge/network"
 	"github.com/mattv8/peppy/services/connector/bridge/store"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waAdv"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -125,6 +127,25 @@ func seedAccounts(t *testing.T, accounts network.AccountStore, rows map[string]s
 		if _, err := index.ExecContext(ctx, `INSERT INTO accounts (id, display_name) VALUES (?, ?)`, id, name); err != nil {
 			t.Fatal(err)
 		}
+		db, err := accounts.OpenAccount(ctx, NetworkID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, err := newWhatsmeowClient(ctx, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		device := client.(*whatsmeowClient).cli.Store
+		device.ID = ptrJID(mustJID(id))
+		device.Account = &waAdv.ADVSignedDeviceIdentity{
+			Details:             []byte("test"),
+			AccountSignature:    bytes.Repeat([]byte{1}, 64),
+			AccountSignatureKey: bytes.Repeat([]byte{2}, 32),
+			DeviceSignature:     bytes.Repeat([]byte{3}, 64),
+		}
+		if err := device.Save(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -216,6 +237,32 @@ func TestStartMarksDeviceWithoutIDLoggedOut(t *testing.T) {
 	states := sink.allStates()
 	if len(states) != 1 || states[0].State != network.AccountLoggedOut {
 		t.Fatalf("states = %+v", states)
+	}
+}
+
+func TestStartRemovesRolledBackAccountFromIndex(t *testing.T) {
+	accounts := newTestAccounts(t)
+	seedAccounts(t, accounts, map[string]string{aliceJID: "Alice"})
+	ctx := context.Background()
+	if err := accounts.DeleteAccount(ctx, NetworkID, aliceJID); err != nil {
+		t.Fatal(err)
+	}
+	client := newFakeClient(aliceJID)
+	sink := &recordingSink{}
+	newTestNetwork(t, accounts, sink, client)
+	index, err := accounts.OpenAccount(ctx, NetworkID, indexAccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := countRows(t, index); got != 0 {
+		t.Fatalf("index rows = %d, want 0", got)
+	}
+	states := sink.allStates()
+	if len(states) != 1 || states[0].State != network.AccountLoggedOut || states[0].AccountID != aliceJID {
+		t.Fatalf("states = %#v, want logged out", states)
+	}
+	if connects, _, _ := client.counts(); connects != 0 {
+		t.Fatalf("connects = %d, want 0", connects)
 	}
 }
 
@@ -424,6 +471,108 @@ func TestPairingFailureFailsLogin(t *testing.T) {
 	}
 	if got := sink.lastFailure(); got != "pairing_failed" {
 		t.Fatalf("failure code = %q", got)
+	}
+}
+
+type fencedLoginStore struct {
+	network.AccountStore
+	promoteErr       error
+	deleteAccountErr error
+}
+
+func (s *fencedLoginStore) DeletePending(context.Context, string, string) error {
+	return network.ErrAccountFenced
+}
+
+func (s *fencedLoginStore) PromotePending(ctx context.Context, networkID, loginID, accountID string) error {
+	if s.promoteErr != nil {
+		return s.promoteErr
+	}
+	return s.AccountStore.PromotePending(ctx, networkID, loginID, accountID)
+}
+
+func (s *fencedLoginStore) DeleteAccount(ctx context.Context, networkID, accountID string) error {
+	if s.deleteAccountErr != nil {
+		return s.deleteAccountErr
+	}
+	return s.AccountStore.DeleteAccount(ctx, networkID, accountID)
+}
+
+func TestLoginFailureSendsTerminalStepWhenPendingDeletionFenced(t *testing.T) {
+	for _, promote := range []bool{false, true} {
+		t.Run(map[bool]string{false: "failure", true: "promotion failure"}[promote], func(t *testing.T) {
+			accounts := &fencedLoginStore{AccountStore: newTestAccounts(t), promoteErr: network.ErrAccountFenced}
+			pending := newFakeClient(aliceJID)
+			sink := &recordingSink{}
+			n := newTestNetwork(t, accounts, sink, pending)
+			ctx := context.Background()
+			loginID := newLoginID(t)
+			if err := n.LoginStart(ctx, loginID, "code"); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			if promote {
+				err = n.promote(ctx, loginID)
+			} else {
+				err = n.failLogin(ctx, loginID, "network")
+			}
+			if err != nil {
+				t.Fatalf("ending login: %v", err)
+			}
+			steps := sink.allSteps()
+			if len(steps) != 2 {
+				t.Fatalf("steps = %#v, want initial step and one failure", steps)
+			}
+			failure, ok := steps[1].(network.Failed)
+			want := "network"
+			if promote {
+				want = "storage"
+			}
+			if !ok || failure.Code != want {
+				t.Fatalf("terminal step = %#v, want failure %q", steps[1], want)
+			}
+		})
+	}
+}
+
+func TestLoginCancelSendsTerminalStepWhenPendingDeletionFenced(t *testing.T) {
+	accounts := &fencedLoginStore{AccountStore: newTestAccounts(t)}
+	sink := &recordingSink{}
+	n := newTestNetwork(t, accounts, sink, newFakeClient(""))
+	ctx := context.Background()
+	loginID := newLoginID(t)
+	if err := n.LoginStart(ctx, loginID, "code"); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.LoginCancel(ctx, loginID); err != nil {
+		t.Fatal(err)
+	}
+	steps := sink.allSteps()
+	if len(steps) != 2 {
+		t.Fatalf("steps = %#v, want initial step and one cancellation", steps)
+	}
+	if _, ok := steps[1].(network.Cancelled); !ok {
+		t.Fatalf("terminal step = %#v, want cancellation", steps[1])
+	}
+}
+
+func TestDiscardPromotedSendsFailureWhenAccountDeletionFenced(t *testing.T) {
+	accounts := &fencedLoginStore{AccountStore: newTestAccounts(t), deleteAccountErr: network.ErrAccountFenced}
+	sink := &recordingSink{}
+	n := newTestNetwork(t, accounts, sink)
+	sess, err := n.session()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.discardPromoted(context.Background(), sess, newLoginID(t), aliceJID, nil); err != nil {
+		t.Fatal(err)
+	}
+	steps := sink.allSteps()
+	if len(steps) != 1 {
+		t.Fatalf("steps = %#v, want one failure", steps)
+	}
+	if failure, ok := steps[0].(network.Failed); !ok || failure.Code != "storage" {
+		t.Fatalf("terminal step = %#v, want storage failure", steps[0])
 	}
 }
 

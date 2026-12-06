@@ -14,7 +14,7 @@ The plugin asks for no network origins, sends nothing and stores nothing.
 
 ## Install
 
-In Peppy desktop, open **Settings → Plugins → Add plugin**, pick the folder or `whatsapp.zip`, and review the permissions before allowing it. Packages are unsigned. Plugins are not available in the browser or the Mac App Store build.
+In Peppy desktop, open **Settings → Plugins → Add plugin**, pick the folder or `whatsapp.zip`, and review the permissions before allowing it. Peppy asks for your approval before a new plugin runs, and again when an update adds permissions or origins. Each release also has a detached signature, `whatsapp.zip.sig`, which self-hosted servers verify. The desktop does not check it. Plugins are not available in the browser or the Mac App Store build.
 
 WhatsApp needs a connector on a self-hosted server; the hosted service does not support connectors in this release. The vault owner turns on **Settings → Connected apps** and reviews the custody prompt: the worker can decrypt the vault's messages. Choose **Add account** under WhatsApp, then open **Linked devices** in WhatsApp on your phone and scan the QR code in Peppy. Keep the window open until the phone says it is linked.
 

@@ -1,24 +1,20 @@
-**Licences.** The Chats from WhatsApp desktop plugin is Apache-2.0. The connector's source is GPL-3.0-or-later. The bridge binary in the image links go.mau.fi/libsignal (GPL-3.0) and go.mau.fi/whatsmeow (MPL-2.0, modified), so that binary is provided under GPL version 3. The image also contains Peppy's connector worker (Apache-2.0) and Debian packages under their own licences. Licence texts are in the image under `/usr/share/doc`.
+**Licences.** The Chats from WhatsApp desktop plugin is Apache-2.0. The connector's source is GPL-3.0-or-later. The program in this package's `server/bin/` folder links go.mau.fi/libsignal (GPL-3.0) and go.mau.fi/whatsmeow (MPL-2.0, modified), so that program is provided under GPL version 3. The full GPL text is `server/COPYING`. The licence texts of the modules the program links are in `server/licenses/`. The program also uses shared C libraries (such as glibc) from the runtime base image, which are not part of this package and carry their own licences.
 
-**Source for the bridge binary:**
+**Source for the program:**
 - Connector, build scripts and Dockerfile: https://github.com/mattv8/peppy-plugins/tree/@COMPANION_REVISION@
 - Peppy bridge host module: https://github.com/mattv8/peppy/tree/@PEPPY_REVISION@/services/connector/bridge
 - whatsmeow: https://github.com/tulir/whatsmeow at the version pinned in `plugins/whatsapp/connector/go.mod`, with [this patch](https://github.com/mattv8/peppy-plugins/blob/@COMPANION_REVISION@/plugins/whatsapp/connector/whatsmeow-send-safety.patch) applied
 - Every other Go module: the versions and hashes in the companion's [`plugins/whatsapp/connector/go.mod`](https://github.com/mattv8/peppy-plugins/blob/@COMPANION_REVISION@/plugins/whatsapp/connector/go.mod) and [`go.sum`](https://github.com/mattv8/peppy-plugins/blob/@COMPANION_REVISION@/plugins/whatsapp/connector/go.sum), and Peppy's [`services/connector/bridge/go.mod`](https://github.com/mattv8/peppy/blob/@PEPPY_REVISION@/services/connector/bridge/go.mod) and [`go.sum`](https://github.com/mattv8/peppy/blob/@PEPPY_REVISION@/services/connector/bridge/go.sum), from https://proxy.golang.org.
 - Go standard library and toolchain: https://go.dev/dl/go1.27.3.src.tar.gz, as pinned by the connector Dockerfile.
-- The bridge source, including the patched whatsmeow tree and vendored Go modules, is attached to the release as `whatsapp-connector-source.tar.gz`.
+- For published builds, the source, including the patched whatsmeow tree and vendored Go modules, is attached to the release as `whatsapp-connector-source.tar.gz`. Local builds do not include that archive; use the source at the revisions named above.
 
-To rebuild the bridge binary offline, extract the archive, install Go 1.27.3 (the version pinned in the connector Dockerfile) and a C compiler, then run:
+To rebuild the program offline, extract the archive, install Go 1.27.3 (the version pinned in the connector Dockerfile) and a C compiler, then run:
 
 ```sh
 cd companion/plugins/whatsapp/connector
-CGO_ENABLED=1 go build -mod=vendor -trimpath ./cmd/peppy-connector-bridge-whatsapp
+CGO_ENABLED=1 go build -mod=vendor -trimpath ./cmd/peppy-network-whatsapp
 ```
 
-This rebuilds the bridge binary, not the whole image.
+This rebuilds the program, not the server tree or the package.
 
-**Source for Peppy's connector worker:** https://github.com/mattv8/peppy/tree/@PEPPY_REVISION@/services/connector and its [Dockerfile](https://github.com/mattv8/peppy/blob/@PEPPY_REVISION@/infra/docker/connector.Dockerfile). The worker uses the vendored `libsodium-sys-stable`, `sqlx-postgres` and `phonenumber` sources in Peppy's [vendor directory](https://github.com/mattv8/peppy/tree/@PEPPY_REVISION@/vendor); its other Rust dependencies are identified by Peppy's [`Cargo.lock`](https://github.com/mattv8/peppy/blob/@PEPPY_REVISION@/Cargo.lock) and available from https://crates.io.
-
-**Source for the Debian packages:** The exact source packages and versions are listed in `debian-source-packages.txt`, both in `/usr/share/doc/peppy-connector-whatsapp/` in the image and attached to the release. Each is available at its linked snapshot URL. The pinned Debian base is specified in [Peppy's connector Dockerfile](https://github.com/mattv8/peppy/blob/@PEPPY_REVISION@/infra/docker/connector.Dockerfile).
-
-For three years from this release, we will also send the source of any GPL or LGPL component of this image on request to support@peppy.pro.
+For three years from this release, we will also send the source of any GPL or LGPL component of this package on request to support@peppy.pro.

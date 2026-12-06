@@ -1,37 +1,41 @@
 # syntax=docker/dockerfile:1
 #
-# Builds the WhatsApp connector bridge on top of a Peppy connector image.
+# Builds the WhatsApp network plugin's server tree: the program, its licences, source and notices.
 #
-#   docker build \
+#   docker buildx build \
 #     --build-context peppy=/path/to/peppy \
-#     --build-arg PEPPY_CONNECTOR_IMAGE=<peppy connector image> \
+#     --platform linux/arm64 \
 #     -f plugins/whatsapp/connector/Dockerfile \
-#     -t peppy-connector-whatsapp .
+#     --output type=local,dest=/path/to/out .
 #
 # Run from the repository root of peppy-plugins. The named context "peppy" is the Peppy checkout;
 # its services/connector/bridge module is built through a workspace, so no pseudo-version is used.
+# The output is <dest>/server/, which the packager adds to the plugin ZIP beside the desktop files.
 # CGO is required for the SQLCipher driver the host store links.
+# Local builds keep placeholder revisions in server/SOURCE unless both COMPANION_REVISION and
+# PEPPY_REVISION build args are set; see CONTRIBUTING.md. Published builds attach the source archive.
 
-ARG PEPPY_CONNECTOR_IMAGE
-
-# The build stage must match the Peppy connector image's Go toolchain and Debian release, so the CGO
-# binary links against the runtime glibc. Keep it in sync with infra/docker/connector.Dockerfile.
+# The build stage must match the Peppy connector's Go toolchain and Debian release, so the CGO
+# program links against the glibc of the runtime base. Keep it in sync with infra/docker/connector.Dockerfile.
 FROM golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 AS build
+ARG TARGETOS TARGETARCH
 WORKDIR /work
 COPY --from=peppy services/connector/bridge /work/peppy/services/connector/bridge
 COPY . /work/companion
 WORKDIR /work/companion/plugins/whatsapp/connector
 RUN printf 'go 1.26.0\n\nuse (\n\t.\n\t/work/peppy/services/connector/bridge\n)\n' > go.work \
  && sh prepare-whatsmeow.sh \
- && CGO_ENABLED=1 go build -trimpath -o /out/peppy-connector-bridge-whatsapp ./cmd/peppy-connector-bridge-whatsapp
+ && mkdir -p "/out/server/bin/${TARGETOS}-${TARGETARCH}" \
+ && GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -buildid=" \
+      -o "/out/server/bin/${TARGETOS}-${TARGETARCH}/peppy-network-whatsapp" ./cmd/peppy-network-whatsapp
 
 ARG COMPANION_REVISION
 ARG PEPPY_REVISION
-RUN <<'EOF'
+RUN <<'SCRIPT'
 set -eu
-mkdir -p /out/licenses
-cp "$(go env GOROOT)/LICENSE" /out/licenses/go-LICENSE
-go list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' ./cmd/peppy-connector-bridge-whatsapp > /out/linked-modules.unsorted
+mkdir -p /out/server/licenses
+cp "$(go env GOROOT)/LICENSE" /out/server/licenses/go-LICENSE
+go list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' ./cmd/peppy-network-whatsapp > /out/linked-modules.unsorted
 sort -u /out/linked-modules.unsorted > /out/linked-modules
 rm /out/linked-modules.unsorted
 while read -r path dir; do
@@ -39,7 +43,7 @@ while read -r path dir; do
   case "$path" in
     github.com/mattv8/peppy-plugins/plugins/whatsapp/connector) continue ;;
   esac
-  destination="/out/licenses/$path"
+  destination="/out/server/licenses/$path"
   mkdir -p "$destination"
   if [ "$path" = github.com/mattv8/peppy/services/connector/bridge ]; then
     cp /work/companion/plugins/whatsapp/desktop/LICENSE "$destination/Apache-2.0.txt"
@@ -58,31 +62,48 @@ while read -r path dir; do
   fi
 done < /out/linked-modules
 
+cp LICENSE /out/server/COPYING
+cp /work/companion/plugins/whatsapp/LICENSE /out/server/LICENSE
+cp /work/companion/plugins/whatsapp/THIRD_PARTY_NOTICES.md /out/server/THIRD_PARTY_NOTICES.md
+cp whatsmeow-send-safety.patch /out/server/whatsmeow-send-safety.patch
+
 if [ -z "${COMPANION_REVISION:-}" ] || [ -z "${PEPPY_REVISION:-}" ]; then
-  printf '%s\n\n' 'Local build: find the companion revision in the org.opencontainers.image.revision label when set; otherwise use the source checkout. See https://github.com/mattv8/peppy-plugins and https://github.com/mattv8/peppy for source.' > /out/SOURCE
+  printf '%s\n\n' 'Local build: this export has no image revision label. The source is the peppy-plugins checkout (https://github.com/mattv8/peppy-plugins) and the Peppy checkout (https://github.com/mattv8/peppy) you built from; keep both checkouts, or pass the COMPANION_REVISION and PEPPY_REVISION build args to record their revisions.' > /out/server/SOURCE
   COMPANION_REVISION=${COMPANION_REVISION:-'<companion-revision>'}
   PEPPY_REVISION=${PEPPY_REVISION:-'<peppy-revision>'}
 else
-  : > /out/SOURCE
+  : > /out/server/SOURCE
 fi
 sed -e "s|@COMPANION_REVISION@|$COMPANION_REVISION|g" \
-    -e "s|@PEPPY_REVISION@|$PEPPY_REVISION|g" SOURCE.md.in >> /out/SOURCE
-EOF
+    -e "s|@PEPPY_REVISION@|$PEPPY_REVISION|g" SOURCE.md.in >> /out/server/SOURCE
+SCRIPT
 
-FROM ${PEPPY_CONNECTOR_IMAGE} AS debian-sources
-COPY --from=build /work/companion/plugins/whatsapp/connector/debian-source-packages.sh /tmp/debian-source-packages.sh
-RUN sh /tmp/debian-source-packages.sh > /tmp/debian-source-packages.txt
+# The check stage proves the program resolves its shared libraries on the runtime base. The final
+# stage copies /server from this stage, not from the build stage, so the output exists only when this
+# stage's ldd step has succeeded: BuildKit cannot skip the guard. Nothing from this stage but /server ships.
+FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 AS check
+ARG TARGETOS TARGETARCH
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libssl3 ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/server /server
+# Fail the build when the program cannot load its shared libraries or glibc symbols on this base.
+RUN <<'SCRIPT'
+set -eu
+program="/server/bin/${TARGETOS}-${TARGETARCH}/peppy-network-whatsapp"
+# A failing ldd (for example "not a dynamic executable") must fail the build, with its diagnostic.
+if ! out="$(ldd "$program" 2>&1)"; then
+  printf '%s\n' "$out" >&2
+  echo "ldd failed for peppy-network-whatsapp" >&2
+  exit 1
+fi
+printf '%s\n' "$out"
+# A missing library can also appear in ldd's successful output.
+if printf '%s\n' "$out" | grep -q 'not found'; then
+  echo "peppy-network-whatsapp has unresolved libraries" >&2
+  exit 1
+fi
+SCRIPT
 
-FROM ${PEPPY_CONNECTOR_IMAGE}
-COPY --from=debian-sources /tmp/debian-source-packages.txt /usr/share/doc/peppy-connector-whatsapp/debian-source-packages.txt
-COPY --from=build /out/peppy-connector-bridge-whatsapp /usr/local/bin/peppy-connector-bridge
-# Fail the build when the bridge cannot load its shared libraries or glibc symbols on this base.
-RUN out="$(ldd /usr/local/bin/peppy-connector-bridge 2>&1)"; printf '%s\n' "$out"; \
-    if printf '%s\n' "$out" | grep -q 'not found'; then echo "peppy-connector-bridge has unresolved libraries" >&2; exit 1; fi
-# Ship the licences and source directions alongside the bridge.
-COPY --from=build /work/companion/plugins/whatsapp/connector/LICENSE /usr/share/doc/peppy-connector-whatsapp/COPYING
-COPY --from=build /work/companion/plugins/whatsapp/LICENSE /usr/share/doc/peppy-connector-whatsapp/LICENSE
-COPY --from=build /work/companion/plugins/whatsapp/THIRD_PARTY_NOTICES.md /usr/share/doc/peppy-connector-whatsapp/THIRD_PARTY_NOTICES.md
-COPY --from=build /out/licenses /usr/share/doc/peppy-connector-whatsapp/licenses/
-COPY --from=build /out/SOURCE /usr/share/doc/peppy-connector-whatsapp/SOURCE
-COPY --from=build /work/companion/plugins/whatsapp/connector/whatsmeow-send-safety.patch /usr/share/doc/peppy-connector-whatsapp/whatsmeow-send-safety.patch
+FROM scratch
+COPY --from=check /server /server

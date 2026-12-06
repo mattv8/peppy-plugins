@@ -363,7 +363,7 @@ func (n *Network) discardPromoted(ctx context.Context, sess session, loginID, ac
 		client.Disconnect()
 	}
 	if err := sess.store.DeleteAccount(ctx, NetworkID, accountID); err != nil {
-		return err
+		logf("failed to delete promoted account store")
 	}
 	n.mu.Lock()
 	delete(n.accounts, accountID)
@@ -392,7 +392,7 @@ func (n *Network) failLogin(ctx context.Context, loginID, code string) error {
 func (n *Network) failed(ctx context.Context, sess session, loginID, code string, discard bool) error {
 	if discard {
 		if err := sess.store.DeletePending(ctx, NetworkID, loginID); err != nil {
-			return err
+			logf("failed to delete pending login store")
 		}
 	}
 	step, err := network.NewFailed(code, "")
@@ -427,7 +427,10 @@ func (n *Network) endLogin(ctx context.Context, l login, loginID string) error {
 	if err != nil {
 		return nil
 	}
-	return sess.store.DeletePending(ctx, NetworkID, loginID)
+	if err := sess.store.DeletePending(ctx, NetworkID, loginID); err != nil {
+		logf("failed to delete pending login store")
+	}
+	return nil
 }
 
 // takeLogin removes a login from the table and returns it. Exactly one caller wins the race
