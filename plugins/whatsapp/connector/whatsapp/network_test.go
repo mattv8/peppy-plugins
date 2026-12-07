@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -632,7 +633,7 @@ func TestConnectionEventsMapToStates(t *testing.T) {
 		network.AccountConnecting, // start
 		network.AccountConnected,
 		network.AccountConnecting,
-		network.AccountBadCredentials,
+		network.AccountConnecting,
 		network.AccountLoggedOut,
 	}
 	got := sink.stateSequence()
@@ -862,8 +863,11 @@ func TestConnectGivesUpAfterFiveAttempts(t *testing.T) {
 	sink := &recordingSink{}
 	newTestNetwork(t, accounts, sink, alice)
 
-	waitUntil(t, "bad_credentials", func() bool { return lastStatus(sink) == network.AccountBadCredentials })
+	waitUntil(t, "retry budget exhausted", func() bool { c, _, _ := alice.counts(); return c == maxConnectAttempts })
 	time.Sleep(30 * time.Millisecond)
+	if got := lastStatus(sink); got != network.AccountConnecting {
+		t.Fatalf("state = %s, want connecting", got)
+	}
 	if c, _, _ := alice.counts(); c != maxConnectAttempts {
 		t.Fatalf("connect attempts = %d, want %d", c, maxConnectAttempts)
 	}
@@ -986,8 +990,8 @@ func TestConnectFailureAndBanMapping(t *testing.T) {
 	}{
 		{"service unavailable retries", &events.ConnectFailure{Reason: events.ConnectFailureServiceUnavailable}, network.AccountConnecting},
 		{"logged out", &events.ConnectFailure{Reason: events.ConnectFailureLoggedOut}, network.AccountLoggedOut},
-		{"temporary ban", &events.TemporaryBan{}, network.AccountBadCredentials},
-		{"client outdated", &events.ClientOutdated{}, network.AccountBadCredentials},
+		{"temporary ban", &events.TemporaryBan{}, network.AccountConnecting},
+		{"client outdated", &events.ClientOutdated{}, network.AccountConnecting},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -999,11 +1003,174 @@ func TestConnectFailureAndBanMapping(t *testing.T) {
 			newTestNetwork(t, accounts, sink, alice)
 
 			alice.emit(tc.evt)
-			if tc.want == network.AccountConnecting {
+			if tc.name == "service unavailable retries" {
 				waitUntil(t, "retry connect", func() bool { c, _, _ := alice.counts(); return c == 2 })
 			}
 			waitUntil(t, "state", func() bool { return lastStatus(sink) == tc.want })
 		})
+	}
+}
+
+func TestPermanentDisconnectHoldsScheduledRetryAndOverflowResume(t *testing.T) {
+	for _, evt := range []any{&events.StreamReplaced{}, &events.TemporaryBan{}, &events.ClientOutdated{}} {
+		t.Run(fmt.Sprintf("%T", evt), func(t *testing.T) {
+			setFastTimers(t, time.Minute)
+			accounts := &recordingStore{AccountStore: newTestAccounts(t)}
+			seedAccounts(t, accounts, map[string]string{aliceJID: "Alice"})
+			alice := newFakeClient(aliceJID)
+			sink := &recordingSink{}
+			n := newTestNetwork(t, accounts, sink, alice)
+			retryReady := make(chan struct{})
+			releaseRetry := make(chan struct{})
+			retryFired := make(chan struct{})
+			n.runRetry = func(ctx context.Context, _ time.Duration, retry func()) {
+				close(retryReady)
+				select {
+				case <-ctx.Done():
+					return
+				case <-releaseRetry:
+					retry()
+					close(retryFired)
+				}
+			}
+			alice.emit(&events.Connected{})
+			alice.emit(&events.ConnectFailure{Reason: events.ConnectFailureServiceUnavailable})
+			<-retryReady
+			if err := n.Pause(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			acct, _ := n.accountByID(aliceJID)
+			alice.emit(&events.Connected{})
+			for i := 1; i < maxQueuedEvents; i++ {
+				alice.emit(&events.Disconnected{})
+			}
+			alice.emit(evt)
+			close(releaseRetry)
+			<-retryFired
+			if c, _, _ := alice.counts(); c != 1 {
+				t.Fatalf("connects after paused retry = %d, want 1", c)
+			}
+			if n.canReconnect(acct, alice) {
+				t.Fatal("held account can reconnect while paused")
+			}
+			if err := n.Resume(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			alice.emit(&events.Connected{})
+			if c, _, _ := alice.counts(); c != 1 {
+				t.Fatalf("connects = %d, want 1", c)
+			}
+			if got := lastStatus(sink); got != network.AccountConnecting {
+				t.Fatalf("state = %s, want connecting", got)
+			}
+			db, err := accounts.OpenAccount(context.Background(), NetworkID, aliceJID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var devices int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM whatsmeow_device`).Scan(&devices); err != nil || devices != 1 {
+				t.Fatalf("held identity count = %d, error = %v", devices, err)
+			}
+			alice.emit(&events.LoggedOut{})
+			alice.emit(&events.Connected{})
+			if got := lastStatus(sink); got != network.AccountLoggedOut {
+				t.Fatalf("provider logout state = %s", got)
+			}
+			if err := n.Logout(context.Background(), aliceJID); err != nil {
+				t.Fatal(err)
+			}
+			if got := lastStatus(sink); got != network.AccountLoggedOut {
+				t.Fatalf("explicit logout state = %s", got)
+			}
+			if ids := accounts.deletedIDs(); len(ids) != 1 || ids[0] != aliceJID {
+				t.Fatalf("deleted accounts = %v", ids)
+			}
+		})
+	}
+}
+
+func TestConfirmedLogoutSurvivesFullPauseQueue(t *testing.T) {
+	for _, evt := range []any{
+		&events.LoggedOut{},
+		&events.ConnectFailure{Reason: events.ConnectFailureLoggedOut},
+	} {
+		t.Run(fmt.Sprintf("%T", evt), func(t *testing.T) {
+			accounts := &recordingStore{AccountStore: newTestAccounts(t)}
+			seedAccounts(t, accounts, map[string]string{aliceJID: "Alice"})
+			alice := newFakeClient(aliceJID)
+			sink := &recordingSink{}
+			n := newTestNetwork(t, accounts, sink, alice)
+			alice.emit(&events.Connected{})
+			alice.emit(&events.StreamReplaced{})
+			if err := n.Pause(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			alice.emit(&events.Connected{})
+			for i := 1; i < maxQueuedEvents; i++ {
+				alice.emit(&events.Disconnected{})
+			}
+			alice.emit(evt)
+			alice.emit(&events.TemporaryBan{})
+			if err := n.Resume(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if got := lastStatus(sink); got != network.AccountLoggedOut {
+				t.Fatalf("state on resume = %s, want logged out", got)
+			}
+			alice.emit(&events.Connected{})
+			if got := lastStatus(sink); got != network.AccountLoggedOut {
+				t.Fatalf("state after delayed connected = %s", got)
+			}
+			if err := n.Logout(context.Background(), aliceJID); err != nil {
+				t.Fatal(err)
+			}
+			if ids := accounts.deletedIDs(); len(ids) != 1 || ids[0] != aliceJID {
+				t.Fatalf("deleted accounts = %v", ids)
+			}
+		})
+	}
+}
+
+type blockingConnectedSink struct {
+	*recordingSink
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *blockingConnectedSink) AccountState(ctx context.Context, state network.AccountState) error {
+	if state.State == network.AccountConnected {
+		close(s.entered)
+		<-s.release
+	}
+	return s.recordingSink.AccountState(ctx, state)
+}
+
+func TestHoldPublicationWaitsForInFlightConnected(t *testing.T) {
+	accounts := newTestAccounts(t)
+	seedAccounts(t, accounts, map[string]string{aliceJID: "Alice"})
+	alice := newFakeClient(aliceJID)
+	sink := &blockingConnectedSink{recordingSink: &recordingSink{}, entered: make(chan struct{}), release: make(chan struct{})}
+	n := newTestNetwork(t, accounts, sink, alice)
+	connectedDone := make(chan struct{})
+	go func() { alice.emit(&events.Connected{}); close(connectedDone) }()
+	<-sink.entered
+	holdDone := make(chan struct{})
+	go func() { alice.emit(&events.StreamReplaced{}); close(holdDone) }()
+	acct, _ := n.accountByID(aliceJID)
+	waitUntil(t, "hold intake", func() bool {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return acct.held
+	})
+	close(sink.release)
+	<-connectedDone
+	<-holdDone
+	if got := lastStatus(sink.recordingSink); got != network.AccountConnecting {
+		t.Fatalf("state immediately after hold publication = %s", got)
+	}
+	alice.emit(&events.Connected{})
+	if got := lastStatus(sink.recordingSink); got != network.AccountConnecting {
+		t.Fatalf("state after delayed connected = %s", got)
 	}
 }
 
@@ -1057,14 +1224,14 @@ func TestOneAccountFailureDoesNotAbortStart(t *testing.T) {
 	if c, _, _ := bob.counts(); c != 1 {
 		t.Fatalf("bob connects = %d", c)
 	}
-	var aliceBad bool
+	var aliceConnecting bool
 	for _, st := range sink.allStates() {
-		if st.AccountID == aliceJID && st.State == network.AccountBadCredentials {
-			aliceBad = true
+		if st.AccountID == aliceJID && st.State == network.AccountConnecting {
+			aliceConnecting = true
 		}
 	}
-	if !aliceBad {
-		t.Fatalf("alice not reported bad_credentials: %+v", sink.allStates())
+	if !aliceConnecting {
+		t.Fatalf("alice not reported connecting: %+v", sink.allStates())
 	}
 }
 
