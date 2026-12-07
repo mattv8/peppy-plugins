@@ -103,8 +103,6 @@ shasum -a 256 -c whatsapp.zip.sha256
 cosign verify-blob --key cosign.pub --signature whatsapp.zip.sig --insecure-ignore-tlog=true whatsapp.zip
 ```
 
-Release 0.1.0 is the last image release. Its image, `hub.docker.visnovsky.us/library/peppy-connector-whatsapp`, stays published for existing installs. Later releases publish no image.
-
 ### Recovery
 
 - If no tag exists, fix the cause and re-run the failed jobs, or all jobs, in the **original Actions run**. An existing tag is always refused by the workflow.

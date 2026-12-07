@@ -39,7 +39,7 @@ const (
 
 // Connection retries and the pairing timeout. They are variables so tests can shorten them.
 var (
-	// maxConnectAttempts bounds the failed connection attempts in a row before bad_credentials.
+	// maxConnectAttempts bounds the failed connection attempts in a row.
 	maxConnectAttempts = 5
 	// connectRetryBase is the first backoff; each later retry doubles it.
 	connectRetryBase = time.Second
@@ -76,6 +76,7 @@ func WithSendSupported(supported bool) Option {
 type Network struct {
 	sendSupported bool
 	factory       clientFactory
+	runRetry      func(context.Context, time.Duration, func())
 
 	mu       sync.Mutex
 	running  bool
@@ -93,11 +94,13 @@ type Network struct {
 // account is one linked device. Its client is built over the account's store; status is the
 // last state reported to the host, and overflowed marks a client disconnected by queue overflow.
 type account struct {
+	publishMu  sync.Mutex
 	id         string
 	name       string
 	client     waClient
 	status     network.AccountStatus
 	overflowed bool
+	held       bool
 	retries    int // failed connection attempts in a row
 }
 
@@ -119,6 +122,7 @@ type session struct {
 func New(opts ...Option) *Network {
 	n := &Network{
 		factory:  newWhatsmeowClient,
+		runRetry: runAfterRetryDelay,
 		accounts: map[string]*account{},
 		logins:   map[string]*login{},
 	}
@@ -180,7 +184,7 @@ func (n *Network) Start(ctx context.Context, sink network.EventSink, accounts ne
 		if err := n.openAccount(ctx, acct); err != nil {
 			// One unusable account must not stop the others from connecting.
 			logf("open account: %v", err)
-			logErr(n.setStatus(n.runCtx(), acct, network.AccountBadCredentials))
+			logErr(n.setStatus(n.runCtx(), acct, network.AccountConnecting))
 		}
 	}
 	return nil
@@ -250,10 +254,13 @@ func (n *Network) connectNow(acct *account, client waClient) error {
 	return n.connectFailed(acct, client)
 }
 
-// connectFailed counts one more failed attempt and schedules the next one, or reports
-// bad_credentials once the budget is spent.
+// connectFailed counts one more failed attempt and schedules the next one.
 func (n *Network) connectFailed(acct *account, client waClient) error {
 	n.mu.Lock()
+	if acct.held {
+		n.mu.Unlock()
+		return nil
+	}
 	acct.retries++
 	retries := acct.retries
 	n.mu.Unlock()
@@ -264,37 +271,44 @@ func (n *Network) connectFailed(acct *account, client waClient) error {
 // the account is no longer current (logged out, stopped, or replaced).
 func (n *Network) retryConnect(acct *account, client waClient, retries int) error {
 	ctx := n.runCtx()
+	if !n.canReconnect(acct, client) {
+		return nil
+	}
 	if retries >= maxConnectAttempts {
-		return n.setStatus(ctx, acct, network.AccountBadCredentials)
+		return n.setStatus(ctx, acct, network.AccountConnecting)
 	}
 	if err := n.setStatus(ctx, acct, network.AccountConnecting); err != nil {
 		return err
 	}
 	wait := connectBackoff(retries)
-	go func() {
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		}
-		if !n.isCurrent(acct, client) {
+	go n.runRetry(ctx, wait, func() {
+		if !n.canReconnect(acct, client) {
 			return
 		}
 		if err := client.Connect(); err != nil {
 			logf("connect retry: %v", err)
 			logErr(n.connectFailed(acct, client))
 		}
-	}()
+	})
 	return nil
 }
 
-// isCurrent reports whether the account is still indexed with this client.
-func (n *Network) isCurrent(acct *account, client waClient) bool {
+func runAfterRetryDelay(ctx context.Context, wait time.Duration, retry func()) {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+		retry()
+	}
+}
+
+// canReconnect reports whether this client is still indexed and allowed to reconnect.
+func (n *Network) canReconnect(acct *account, client waClient) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.running && n.accounts[acct.id] == acct && acct.client == client
+	return n.running && n.accounts[acct.id] == acct && acct.client == client && !acct.held && acct.status != network.AccountLoggedOut
 }
 
 // attach routes every event from the account's client through the pause queue. The handler's
@@ -311,6 +325,19 @@ func (n *Network) onAccountEvent(acct *account, evt any) bool {
 		n.mu.Unlock()
 		return false
 	}
+	switch e := evt.(type) {
+	case *events.LoggedOut:
+		acct.status = network.AccountLoggedOut
+	case *events.ConnectFailure:
+		if e.Reason.IsLoggedOut() {
+			acct.status = network.AccountLoggedOut
+		}
+	case *events.StreamReplaced, *events.TemporaryBan, *events.ClientOutdated:
+		acct.held = true
+		if acct.status != network.AccountLoggedOut {
+			acct.status = network.AccountConnecting
+		}
+	}
 	if !n.paused {
 		n.mu.Unlock()
 		return n.dispatch(acct, evt)
@@ -318,7 +345,9 @@ func (n *Network) onAccountEvent(acct *account, evt any) bool {
 	if len(n.queue) >= maxQueuedEvents {
 		if !acct.overflowed {
 			acct.overflowed = true
-			acct.status = network.AccountConnecting
+			if acct.status != network.AccountLoggedOut {
+				acct.status = network.AccountConnecting
+			}
 			client := acct.client
 			go client.Disconnect()
 		}
@@ -345,10 +374,8 @@ func (n *Network) dispatch(acct *account, evt any) bool {
 		return n.report(ctx, acct, network.AccountConnecting)
 	case *events.LoggedOut:
 		return n.report(ctx, acct, network.AccountLoggedOut)
-	case *events.StreamReplaced:
-		return n.report(ctx, acct, network.AccountBadCredentials)
-	case *events.TemporaryBan, *events.ClientOutdated:
-		return n.report(ctx, acct, network.AccountBadCredentials)
+	case *events.StreamReplaced, *events.TemporaryBan, *events.ClientOutdated:
+		return n.report(ctx, acct, network.AccountConnecting)
 	case *events.ConnectFailure:
 		if e.Reason.IsLoggedOut() {
 			return n.report(ctx, acct, network.AccountLoggedOut)
@@ -373,7 +400,14 @@ func (n *Network) report(ctx context.Context, acct *account, status network.Acco
 
 // setStatus records the account's state and reports it to the host.
 func (n *Network) setStatus(ctx context.Context, acct *account, status network.AccountStatus) error {
+	acct.publishMu.Lock()
+	defer acct.publishMu.Unlock()
 	n.mu.Lock()
+	if acct.status == network.AccountLoggedOut {
+		status = network.AccountLoggedOut
+	} else if acct.held && status == network.AccountConnected {
+		status = network.AccountConnecting
+	}
 	acct.status = status
 	name := acct.name
 	n.mu.Unlock()
@@ -383,6 +417,8 @@ func (n *Network) setStatus(ctx context.Context, acct *account, status network.A
 // renameIfChanged stores a new push name in the index and reports the account's state again with
 // it. An empty or unchanged name does nothing.
 func (n *Network) renameIfChanged(ctx context.Context, acct *account, name string) error {
+	acct.publishMu.Lock()
+	defer acct.publishMu.Unlock()
 	n.mu.Lock()
 	if name == "" || name == acct.name {
 		n.mu.Unlock()
@@ -420,9 +456,8 @@ func (n *Network) Logout(ctx context.Context, accountID string) error {
 	n.mu.Lock()
 	acct, known := n.accounts[accountID]
 	var client waClient
-	var name string
 	if known {
-		client, name = acct.client, acct.name
+		client = acct.client
 	}
 	n.mu.Unlock()
 
@@ -442,7 +477,7 @@ func (n *Network) Logout(ctx context.Context, accountID string) error {
 	if !known {
 		return network.ErrUnknownAccount
 	}
-	return n.emitState(ctx, accountID, name, network.AccountLoggedOut)
+	return n.setStatus(ctx, acct, network.AccountLoggedOut)
 }
 
 // Pause holds incoming events in the queue and reports every account paused.
@@ -471,24 +506,34 @@ func (n *Network) Resume(ctx context.Context) error {
 
 	n.mu.Lock()
 	accts := n.sortedAccountsLocked()
-	var reconnect []waClient
+	var reconnect []*account
 	for _, acct := range accts {
 		if acct.overflowed {
 			acct.overflowed = false
-			reconnect = append(reconnect, acct.client)
+			if !acct.held {
+				reconnect = append(reconnect, acct)
+			}
 		}
 	}
 	n.mu.Unlock()
 
 	for _, acct := range accts {
+		acct.publishMu.Lock()
 		n.mu.Lock()
 		status := acct.status
+		name := acct.name
 		n.mu.Unlock()
-		if err := n.emitState(ctx, acct.id, acct.name, status); err != nil {
+		err := n.emitState(ctx, acct.id, name, status)
+		acct.publishMu.Unlock()
+		if err != nil {
 			return err
 		}
 	}
-	for _, client := range reconnect {
+	for _, acct := range reconnect {
+		client := n.clientOf(acct)
+		if !n.canReconnect(acct, client) {
+			continue
+		}
 		if err := client.Connect(); err != nil {
 			logf("reconnect: %v", err)
 		}
@@ -510,7 +555,13 @@ func (n *Network) setPaused(ctx context.Context, paused bool) error {
 		return nil
 	}
 	for _, acct := range accts {
-		if err := n.emitState(ctx, acct.id, acct.name, network.AccountPaused); err != nil {
+		acct.publishMu.Lock()
+		n.mu.Lock()
+		name := acct.name
+		n.mu.Unlock()
+		err := n.emitState(ctx, acct.id, name, network.AccountPaused)
+		acct.publishMu.Unlock()
+		if err != nil {
 			return err
 		}
 	}
