@@ -14,13 +14,11 @@ Each plugin has its own licence and [terms of use](plugins/whatsapp/TERMS.md), s
 
 ### Install the plugin from GitHub
 
-In Peppy desktop, open **Settings → Plugins → Add plugin → GitHub link…** and enter `https://github.com/mattv8/peppy-plugins#whatsapp`. For a plugin installed from a link, Peppy shows **Update available** when a newer release exists.
+In Peppy desktop, open **Settings → Plugins → Add plugin → GitHub link…** and enter `https://github.com/mattv8/peppy-plugins#whatsapp`. For a plugin installed from a link, Peppy shows **Update available** when a newer release exists. Plugins run on this computer only; they are not available in the browser or the Mac App Store build.
 
 You can also download `whatsapp.zip` from the latest `whatsapp-v*` [release](https://github.com/mattv8/peppy-plugins/releases) and choose it with **Add plugin**, or build it from source as described in [CONTRIBUTING](CONTRIBUTING.md#build-the-whatsapp-package).
 
-Review the requested permissions and network addresses before allowing the plugin. A plugin with read access and network addresses can send what it reads to those addresses.
-
-Peppy asks for approval before a new plugin runs, and again when an update adds permissions or origins. Each release also has a detached signature that self-hosted servers verify; the desktop does not check it. Plugins run on this computer only; they are not available in the browser or the Mac App Store build.
+Review the requested permissions and network addresses before allowing the plugin. A plugin with read access and network addresses can send what it reads to those addresses. Peppy asks for approval before a new plugin runs and when an update adds permissions or origins.
 
 <img src=".github/screenshots/plugins-settings.png" width="740" alt="Plugin settings showing Chats from WhatsApp enabled alongside other plugins, with Add plugin and Details buttons">
 
@@ -28,50 +26,7 @@ Peppy asks for approval before a new plugin runs, and again when an update adds 
 
 The hosted service does not support connectors in this release.
 
-The connector runs plugin packages from a folder on your server. Put the package and `plugins.json` in a host folder, and set `PEPPY_CONNECTOR_PLUGIN_HOST_DIR` to its absolute path. The overlay mounts it read-only at `/opt/peppy-connector/plugins`. The bridge runs as UID 10002, so make the folder readable by it, for example with `chmod -R a+rX <folder>`.
-
-Add one entry for the WhatsApp plugin to `plugins.json`. Use a `file` entry to pin one package by SHA-256:
-
-```json
-{
-  "schema": 1,
-  "plugins": [
-    { "file": "whatsapp.zip", "sha256": "<64 hex characters from whatsapp.zip.sha256>" }
-  ]
-}
-```
-
-Or use a `url` entry to follow the repository's signed releases. Copy the repository's `cosign.pub` into the folder, and set `publisherKey` to the copied file's name:
-
-```json
-{
-  "schema": 1,
-  "plugins": [
-    {
-      "id": "pro.peppy.whatsapp",
-      "network": "whatsapp",
-      "url": "https://github.com/mattv8/peppy-plugins#whatsapp",
-      "publisherKey": "cosign.pub"
-    }
-  ]
-}
-```
-
-A `file` entry is pinned by SHA-256. A `url` entry updates itself to newer signed releases of the same major version, and returns to the last good version if one fails. A `url` entry requires `"network": "whatsapp"`.
-
-Plugins need a Linux host with the Landlock filesystem fence: Linux 5.13 or newer, with Landlock enabled. Without it, the bridge leaves the plugins out and logs why.
-
-Add Peppy's connector overlay to your existing Compose files. From the Peppy checkout, `--wait` returns only once every service reports healthy, including the bridge:
-
-```sh
-docker compose -f docker-compose.yml -f infra/compose/compose.connector.yml up -d --wait
-```
-
-See [Peppy's connector operations guide](https://github.com/mattv8/peppy/blob/production/services/connector/README.md) for deployment, verification, disabling and store cleanup.
-
-### Upgrading from the 0.1.0 image
-
-WhatsApp 0.1.0 shipped as a container image. Existing links move over automatically on first start, once the 0.2.0 package runs from the `url` entry above, which needs `"network": "whatsapp"`. Then stop using the WhatsApp image tag.
+Ask your server operator to set up the WhatsApp connector using [Peppy's connector plugin guide](https://peppy.pro/docs/self-host/connector-plugins).
 
 ## WhatsApp
 
@@ -79,7 +34,7 @@ This project is not affiliated with, sponsored by or endorsed by WhatsApp or Met
 
 The connector is an unofficial WhatsApp client that WhatsApp has not approved. WhatsApp says that linking an account to an unofficial app violates its Terms of Service, and it may restrict or ban the account. Read the [terms of use](plugins/whatsapp/TERMS.md) before you link an account.
 
-After your server operator sets up the connector, the vault owner can turn on **Settings → Connected apps** in Peppy desktop. The custody prompt explains that the connector worker can decrypt the vault's messages. Connect only on a server you control.
+After your server operator sets up the connector, the vault owner can turn on **Settings → Connected apps** in Peppy desktop and consent to the custody prompt. The connector worker can decrypt the whole vault. Connect only on a server you control.
 
 <img src=".github/screenshots/connected-apps.png" width="740" alt="Connected apps showing WhatsApp accounts, one connected and one needing sign-in">
 
@@ -105,7 +60,7 @@ Each non-revoked vault device must publish its network capability on unlock befo
 
 ## Troubleshooting
 
-- **Connector unavailable:** ask your server operator to check `docker compose ps connector-bridge` and `docker compose logs connector-bridge` with the same Compose files. See the [operations guide](https://github.com/mattv8/peppy/blob/production/services/connector/README.md#verify).
+- **Connector unavailable:** ask your server operator to check the [operations guide](https://github.com/mattv8/peppy/blob/production/services/connector/README.md#verify) for health and log checks.
 - **Account needs sign-in:** choose **Sign in again** in Connected apps.
 - **Chats do not update:** unlock each non-revoked device on a current build so it publishes its network capability.
 - **Plugin stopped:** in **Settings → Plugins**, choose **Reload**. If Peppy cannot verify its files, add it again to review its access.
